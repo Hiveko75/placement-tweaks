@@ -39,6 +39,9 @@ jobs:
           - mc: '26.3'
             branch: third-person-compat
             java: '25'
+          - mc: '26.4'
+            branch: tpcompat-26.4
+            java: '25'
     steps:
       - name: Checkout ${{ matrix.branch }}
         uses: actions/checkout@v4
