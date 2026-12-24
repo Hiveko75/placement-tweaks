@@ -14,7 +14,9 @@ import net.minecraft.world.phys.BlockHitResult;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-@Mixin(MultiPlayerGameMode.class)
+// Applied late, so that the guard is around Convenience Tweaks' double doors, whichever mod loads first: the click on the
+// second door then comes from inside the first and is let through.
+@Mixin(value = MultiPlayerGameMode.class, priority = 1100)
 abstract class GameModeMixin {
     // Around the whole method, for mods that do not go through startUseItem.
     @WrapMethod(method = "useItemOn")
