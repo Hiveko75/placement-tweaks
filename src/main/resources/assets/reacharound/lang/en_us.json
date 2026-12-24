@@ -1,6 +1,8 @@
 {
   "reacharound.config": "Reacharound Config",
   "reacharound.config.options": "Options",
+  "reacharound.config.continuous": "Hold to build rows (slabs and full blocks)",
+  "reacharound.config.camera": "Use Leawind camera aim in third person",
   "reacharound.config.indicator2d": "Indicator 2D",
   "reacharound.config.indicator3d": "Indicator 3D",
   "reacharound.config.indicator.enabled": "Enabled",

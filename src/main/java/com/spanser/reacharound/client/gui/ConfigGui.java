@@ -21,6 +21,8 @@ public class ConfigGui {
         ConfigEntryBuilder entryBuilder = builder.entryBuilder();
 
         options.addEntry(entryBuilder.startBooleanToggle(Component.translatable("reacharound.config.indicator.enabled"), config.enabled).setDefaultValue(true).setSaveConsumer(newValue -> config.enabled = newValue).build());
+        options.addEntry(entryBuilder.startBooleanToggle(Component.translatable("reacharound.config.continuous"), config.continuousPlacement).setDefaultValue(true).setSaveConsumer(v -> config.continuousPlacement = v).build());
+        options.addEntry(entryBuilder.startBooleanToggle(Component.translatable("reacharound.config.camera"), config.cameraAim).setDefaultValue(true).setSaveConsumer(v -> config.cameraAim = v).build());
         options.addEntry(entryBuilder.startBooleanToggle(Component.translatable("reacharound.config.indicator.offhand"), config.offhand).setDefaultValue(true).setSaveConsumer(newValue -> config.offhand = newValue).build());
 
         options.addEntry(entryBuilder.startBooleanToggle(Component.translatable("reacharound.config.indicator.render2d"), config.render2d).setDefaultValue(false).setSaveConsumer(newValue -> config.render2d = newValue).build());

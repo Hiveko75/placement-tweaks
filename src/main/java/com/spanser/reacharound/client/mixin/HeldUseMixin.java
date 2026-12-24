@@ -1,0 +1,33 @@
+package com.spanser.reacharound.client.mixin;
+
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.spanser.reacharound.client.feature.ContinuousPlacement;
+import net.minecraft.client.Minecraft;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+// Sample after Leawind's default-priority pick RETURN callback.
+@Mixin(value = Minecraft.class, priority = 1100)
+abstract class HeldUseMixin {
+    // Called after both frame and tick picks. Never issue an interaction from this callback.
+    @Inject(method = "pick(F)V", at = @At("RETURN"))
+    private void reacharound$sample(float partialTick, CallbackInfo ci) {
+        ContinuousPlacement.sample((Minecraft) (Object) this);
+    }
+
+    // Arm both discrete clicks and vanilla retries after an obstructed first jump.
+    @Inject(method = "handleKeybinds", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/Minecraft;startUseItem()V"), require = 2)
+    private void reacharound$newClick(CallbackInfo ci) {
+        ContinuousPlacement.beginClick();
+    }
+
+    // Only the held-use branch reads this field. Do not change the actual cooldown.
+    @ModifyExpressionValue(method = "handleKeybinds", at = @At(value = "FIELD",
+            target = "Lnet/minecraft/client/Minecraft;rightClickDelay:I"))
+    private int reacharound$repeat(int delay) {
+        return ContinuousPlacement.repeat((Minecraft) (Object) this) ? 1 : delay;
+    }
+}

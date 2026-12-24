@@ -78,9 +78,7 @@ java {
 }
 
 jar {
-    from("LICENSE") {
-        rename { "${it}_${base.archivesName.get()}" }
-    }
+    from("LICENSE.md")
 }
 
 // configure the maven publication

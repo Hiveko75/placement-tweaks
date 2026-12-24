@@ -9,16 +9,13 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.util.ARGB;
-import net.minecraft.world.phys.AABB;
+import com.spanser.reacharound.client.feature.SlabPreview;
 import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 public class Overlay {
     private final Minecraft client;
     private final ReacharoundConfig config;
-
-    private final VoxelShape shape = Shapes.create(new AABB(0, 0, 0, 1f, 1f, 1f));
 
     public Overlay(Minecraft client, ReacharoundConfig config) {
         this.client = client;
@@ -58,24 +55,25 @@ public class Overlay {
     }
 
     public void render(LevelSubmitContext context) {
-        context.poseStack();
-        if (!config.render3d || !PlacementFeature.canReachAround(client)) {
+        var target = PlacementFeature.getCurrentTarget();
+        if (!config.render3d || target == null || !PlacementFeature.canReachAround(client)) {
             return;
         }
 
+        VoxelShape shape = SlabPreview.shape(target.half());
+        var bounds = shape.bounds();
         SubmitNodeCollector submitNodeCollector = context.submitNodeCollector();
 
         Vec3 cameraPos = context.levelState().cameraRenderState.pos;
 
         if (config.indicator3DStyle != 1) {
             int colorSolid;
-            if (PlacementFeature.canPlace(client.player)) {
+            if (target.clear()) {
                 colorSolid = config.indicatorColor3DSolid;
             } else {
                 colorSolid = config.indicatorColor3DObstructedSolid;
             }
 
-            PlacementFeature.ReacharoundTarget target = PlacementFeature.getCurrentTarget();
             submitNodeCollector.submitCustomGeometry(
                     context.poseStack(),
                     RenderTypes.debugFilledBox(),
@@ -83,10 +81,10 @@ public class Overlay {
                             pose,
                             buffer,
                             (float) (target.pos().getX() - cameraPos.x()),
-                            (float) (target.pos().getY() - cameraPos.y()),
+                            (float) (target.pos().getY() - cameraPos.y() + bounds.minY),
                             (float) (target.pos().getZ() - cameraPos.z()),
                             (float) (target.pos().getX() - cameraPos.x() + 1),
-                            (float) (target.pos().getY() - cameraPos.y() + 1),
+                            (float) (target.pos().getY() - cameraPos.y() + bounds.maxY),
                             (float) (target.pos().getZ() - cameraPos.z() + 1),
                             colorSolid
                     )
@@ -95,7 +93,7 @@ public class Overlay {
 
         if (config.indicator3DStyle != 2) {
             int colorOutline;
-            if (PlacementFeature.canPlace(client.player)) {
+            if (target.clear()) {
                 colorOutline = config.indicatorColor3DOutline;
             } else {
                 colorOutline = config.indicatorColor3DObstructedOutline;
@@ -104,7 +102,6 @@ public class Overlay {
             float r = ((colorOutline >> 16) & 0xFF) / 255f;
             float g = ((colorOutline >> 8) & 0xFF) / 255f;
             float b = (colorOutline & 0xFF) / 255f;
-            PlacementFeature.ReacharoundTarget target = PlacementFeature.getCurrentTarget();
             context.poseStack().pushPose();
             context.poseStack().translate(
                     target.pos().getX() - cameraPos.x(),

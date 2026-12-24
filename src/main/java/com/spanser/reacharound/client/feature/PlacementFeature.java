@@ -1,7 +1,9 @@
 package com.spanser.reacharound.client.feature;
 
 import com.spanser.reacharound.Reacharound;
+import com.spanser.reacharound.client.handler.PlacementRay;
 import com.spanser.reacharound.client.handler.RayTraceHandler;
+import com.spanser.reacharound.client.integrations.AxiomPlacement;
 import com.spanser.reacharound.config.ReacharoundConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -11,10 +13,8 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
@@ -25,268 +25,150 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
-import org.apache.commons.lang3.tuple.Pair;
-
-import java.util.Map;
-import java.util.Objects;
-import java.util.concurrent.ConcurrentHashMap;
 
 public class PlacementFeature {
     private static final Minecraft client = Minecraft.getInstance();
     private static final ReacharoundConfig config = Reacharound.getInstance().config;
-    // Constants
-    private static final double MIN_VERTICAL_DISTANCE = 1.0;
-    private static final float LENIENCY_HORIZONTAL = 0.5f;
-    private static final float LENIENCY_VERTICAL = 0.5f;
-    private static final float RANGE_ADJUSTMENT = 0.5f;
-    // Ray trace cache to avoid duplicate calculations within the same tick
-    private static final Map<RayTraceKey, HitResult> rayTraceCache = new ConcurrentHashMap<>();
     public static int ticksDisplayed;
     private static volatile ReacharoundTarget currentTarget;
 
-    public static synchronized ReacharoundTarget getCurrentTarget() {
+    public static ReacharoundTarget getCurrentTarget() {
         return currentTarget;
     }
 
-    private static synchronized void setCurrentTarget(ReacharoundTarget target) {
-        currentTarget = target;
-    }
-
-    // Cached ray trace method to avoid duplicate calculations
-    private static HitResult cachedRayTrace(Entity entity, Level world, Vec3 startPos, Vec3 ray, ClipContext.Block blockMode, ClipContext.Fluid fluidMode) {
-        Vec3 endPos = startPos.add(ray);
-        RayTraceKey key = new RayTraceKey(startPos, endPos, blockMode, fluidMode);
-
-        return rayTraceCache.computeIfAbsent(key, k -> {
-            ClipContext context = new ClipContext(startPos, endPos, blockMode, fluidMode, entity);
-            return world.clip(context);
-        });
-    }
-
-    private static boolean blockIsTopSlab(BlockState block) {
-        return block.hasProperty(BlockStateProperties.SLAB_TYPE) && block.getValue(BlockStateProperties.SLAB_TYPE) == SlabType.TOP;
-    }
-
-    private static boolean blockIsBottomSlab(BlockState block) {
-        return block.hasProperty(BlockStateProperties.SLAB_TYPE) && block.getValue(BlockStateProperties.SLAB_TYPE) == SlabType.BOTTOM;
-    }
-
-    public static BlockState getPlacement(LocalPlayer player) {
-        BlockState block;
-
-        if (isVertical()) {
-            boolean isLookingDown = RayTraceHandler.aimXRot(player) > 0;
-
-            ReacharoundTarget target = getCurrentTarget();
-            block = player.level().getBlockState(target.pos().offset(0, isLookingDown ? 1 : -1, 0));
-            if (isLookingDown && blockIsTopSlab(block)) {
-                setCurrentTarget(new ReacharoundTarget(target.pos().offset(0, 1, 0), target.dir(), target.hand()));
-            } else if (!isLookingDown && blockIsBottomSlab(block)) {
-                setCurrentTarget(new ReacharoundTarget(target.pos().offset(0, -1, 0), target.dir(), target.hand()));
-            }
-        } else {
-            Direction facing = Direction.fromYRot(RayTraceHandler.aimYRot(player));
-            block = player.level().getBlockState(getCurrentTarget().pos().offset(-facing.getStepX(), 0, -facing.getStepZ()));
-        }
-
-        return block;
+    public record ReacharoundTarget(BlockPos pos, Direction dir, InteractionHand hand, SlabType half, boolean clear) {
+        BlockPos support() { return pos.relative(dir.getOpposite()); }
     }
 
     public static boolean canPlace(LocalPlayer player) {
-        BlockState block = getPlacement(player);
-        ReacharoundTarget target = getCurrentTarget();
-        return target != null && player.level().isUnobstructed(block, target.pos(), CollisionContext.empty());
+        ReacharoundTarget target = currentTarget;
+        return player == client.player && target != null && target.clear();
     }
 
-    public static boolean executeReacharound(Minecraft client, InteractionHand hand, ItemStack itemStack) {
-        ReacharoundTarget target = getCurrentTarget();
-        if (target != null) {
-            BlockHitResult blockHitResult;
-
-            int x = target.pos().getX();
-            int y = target.pos().getY();
-            int z = target.pos().getZ();
-            Vec3 source = new Vec3(x, y, z);
-
-            boolean isLookingDown = RayTraceHandler.aimXRot(client.player) > 0;
-
-            BlockState block = getPlacement(client.player);
-
-            if (blockIsTopSlab(block)) {
-                source = source.add(0, 1, 0);
-            }
-
-            Direction direction;
-            if (isVertical()) {
-                direction = Direction.getNearest(0, isLookingDown ? -1 : 1, 0, Direction.UP);
-            } else {
-                Direction facing = Direction.fromYRot(RayTraceHandler.aimYRot(client.player));
-                direction = Direction.getNearest(-facing.getStepX(), 0, -facing.getStepZ(), Direction.NORTH);
-            }
-
-            blockHitResult = new BlockHitResult(source, direction, target.pos(), false);
-
-            int count = itemStack.getCount();
-            InteractionResult result = client.gameMode.useItemOn(client.player, hand, blockHitResult);
-            if (result.consumesAction()) {
-                client.player.swing(hand, itemStack.getInteractAnimation(), false);
-                if (!itemStack.isEmpty() && (itemStack.getCount() != count || client.player.isCreative())) {
-                    client.player.itemUsed(hand);
-                }
-
-                return true;
-            }
-        }
-        return false;
-    }
-
-    public static void checkPlayerReacharoundTarget(LocalPlayer player) {
-        InteractionHand hand = null;
-        if (validateReacharoundStack(player.getMainHandItem()))
-            hand = InteractionHand.MAIN_HAND;
-        else if (validateReacharoundStack(player.getOffhandItem()))
-            hand = InteractionHand.OFF_HAND;
-
-        if (hand == null)
-            return;
-
-        Level world = player.level();
-
-        Pair<Vec3, Vec3> params = RayTraceHandler.getEntityParams(player);
-        double range = player.blockInteractionRange() - RANGE_ADJUSTMENT;
-        Vec3 rayPos = params.getLeft().add(params.getRight().scale(0.5f));
-        Vec3 ray = params.getRight().scale(range);
-
-        HitResult normalRes = cachedRayTrace(player, world, rayPos, ray, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE);
-
-        if (normalRes.getType() == HitResult.Type.MISS) {
-            switch (config.axis) {
-                case 1 -> setCurrentTarget(getPlayerHorizontalReacharoundTarget(player, hand, world, rayPos, ray));
-                case 2 -> setCurrentTarget(getPlayerVerticalReacharoundTarget(player, hand, world, rayPos, ray));
-                default -> {
-                    ReacharoundTarget target = getPlayerVerticalReacharoundTarget(player, hand, world, rayPos, ray);
-                    if (target != null) {
-                        setCurrentTarget(target);
-                        break;
-                    }
-                    setCurrentTarget(getPlayerHorizontalReacharoundTarget(player, hand, world, rayPos, ray));
-                }
-            }
-        }
-    }
-
-    private static ReacharoundTarget getPlayerVerticalReacharoundTarget(Entity player, InteractionHand hand, Level world, Vec3 rayPos, Vec3 ray) {
-        boolean isLookingDown = RayTraceHandler.aimXRot(player) > 0;
-        if (isLookingDown) {
-            rayPos = rayPos.add(0, LENIENCY_VERTICAL, 0);
-        } else {
-            rayPos = rayPos.add(0, -LENIENCY_VERTICAL, 0);
-        }
-        HitResult take2Res = cachedRayTrace(player, world, rayPos, ray, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE);
-
-        if (take2Res.getType() == HitResult.Type.BLOCK && take2Res instanceof BlockHitResult blockHitResult) {
-            BlockPos pos = blockHitResult.getBlockPos();
-            if (isLookingDown) {
-                pos = pos.below();
-            } else {
-                pos = pos.above();
-            }
-            BlockState state = world.getBlockState(pos);
-
-            double distance = pos.getY() - player.position().y;
-            if (isLookingDown) {
-                distance = -distance;
-            }
-
-            // Check world height limits
-            if (pos.getY() < world.getMinY() || pos.getY() > world.getMaxY()) {
-                return null;
-            }
-
-            if (distance > MIN_VERTICAL_DISTANCE && (state.isAir() || state.canBeReplaced()))
-                return new ReacharoundTarget(pos, isLookingDown ? Direction.DOWN : Direction.UP, hand);
-        }
-
-        return null;
-    }
-
-    private static ReacharoundTarget getPlayerHorizontalReacharoundTarget(Entity player, InteractionHand hand, Level world, Vec3 rayPos, Vec3 ray) {
-        Direction dir = Direction.fromYRot(RayTraceHandler.aimYRot(player));
-        rayPos = rayPos.subtract(LENIENCY_HORIZONTAL * dir.getStepX(), 0, LENIENCY_HORIZONTAL * dir.getStepZ());
-        HitResult take2Res = cachedRayTrace(player, world, rayPos, ray, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE);
-
-        if (take2Res.getType() == HitResult.Type.BLOCK && take2Res instanceof BlockHitResult blockHit) {
-            BlockPos pos = blockHit.getBlockPos().relative(dir);
-
-            // Check world height limits
-            if (pos.getY() < world.getMinY() || pos.getY() > world.getMaxY()) {
-                return null;
-            }
-
-            BlockState state = world.getBlockState(pos);
-            if ((state.isAir() || state.canBeReplaced()))
-                return new ReacharoundTarget(pos, dir.getOpposite(), hand);
-        }
-
-        return null;
-    }
-
-    private static boolean validateReacharoundStack(ItemStack stack) {
-        Item item = stack.getItem();
-        return item instanceof BlockItem;
+    private static ReacharoundTarget preview(LocalPlayer player, ReacharoundTarget target) {
+        ItemStack stack = player.getItemInHand(target.hand());
+        if (!(stack.getItem() instanceof BlockItem item)) return null;
+        var context = new net.minecraft.world.item.context.BlockPlaceContext(player, target.hand(), stack, hit(player, target));
+        BlockState state = item.getBlock() instanceof net.minecraft.world.level.block.SlabBlock
+                ? item.getBlock().getStateForPlacement(context) : item.getBlock().defaultBlockState();
+        SlabType half = state == null ? null : state.getValueOrElse(BlockStateProperties.SLAB_TYPE, null);
+        boolean clear = state != null && context.canPlace()
+                && player.level().isUnobstructed(state, context.getClickedPos(), CollisionContext.empty());
+        return new ReacharoundTarget(context.getClickedPos().immutable(), target.dir(), target.hand(), half, clear);
     }
 
     public static boolean isVertical() {
-        ReacharoundTarget target = getCurrentTarget();
-        return target != null && target.dir().getAxis() == Direction.Axis.Y;
+        return currentTarget != null && currentTarget.dir().getAxis() == Direction.Axis.Y;
     }
 
-    public static boolean canReachAround(Minecraft client) {
-        ReacharoundTarget target = getCurrentTarget();
-        return config.enabled &&
-                target != null &&
-                (target.hand() != InteractionHand.OFF_HAND || (target.hand() == InteractionHand.OFF_HAND && config.offhand)) &&
-                client.player != null &&
-                client.level != null &&
-                client.hitResult != null;
+    public static boolean canReachAround(Minecraft mc) {
+        return config.enabled && currentTarget != null && mc.player != null && mc.level != null
+                && mc.hitResult != null && mc.hitResult.getType() == HitResult.Type.MISS;
     }
 
-    public static void tick(Minecraft client) {
-        if (!config.enabled) {
-            return;
+    static boolean withinReach(LocalPlayer player, BlockPos pos) {
+        Level world = player.level();
+        return !world.isOutsideBuildHeight(pos) && world.getWorldBorder().isWithinBounds(pos)
+                && player.isWithinBlockInteractionRange(pos, 0) && world.isLoaded(pos);
+    }
+
+    private static ReacharoundTarget find(LocalPlayer player, InteractionHand hand) {
+        if (client.hitResult == null || client.hitResult.getType() != HitResult.Type.MISS
+                || player.isSpectator() || client.getCameraEntity() != player
+                || !(player.getItemInHand(hand).getItem() instanceof BlockItem)
+                || (hand == InteractionHand.OFF_HAND && !config.offhand) || AxiomPlacement.busy()) return null;
+        return find(player, hand, PlacementRay.forPlayer(player, config.cameraAim));
+    }
+
+    // A horizontal bridge can turn. An upper or lower lip must keep its initial face.
+    static ReacharoundTarget edge(LocalPlayer player, InteractionHand hand, PlacementRay ray, Direction vertical) {
+        ReacharoundTarget candidate = find(player, hand, ray);
+        if (candidate == null || candidate.hand() != hand) return null;
+        if (vertical == null ? !candidate.dir().getAxis().isHorizontal() : candidate.dir() != vertical) return null;
+        ReacharoundTarget checked = preview(player, candidate);
+        return checked != null && checked.clear() && checked.pos().equals(candidate.pos()) ? checked : null;
+    }
+
+    private static ReacharoundTarget find(LocalPlayer player, InteractionHand hand, PlacementRay ray) {
+        if (ray == null) return null;
+        // A camera mod can report MISS for a real surface beyond interaction range.
+        if (trace(player, ray.start(), ray.delta()) != null) return null;
+        if (config.axis != 1) {
+            Direction dir = ray.delta().y < 0 ? Direction.DOWN : Direction.UP;
+            ReacharoundTarget vertical = shifted(player, hand, ray, dir);
+            if (vertical != null) return vertical;
         }
+        return config.axis == 2 ? null : shifted(player, hand, ray, ray.facing());
+    }
 
-        // Clear ray trace cache at the start of each tick
-        rayTraceCache.clear();
+    private static BlockHitResult trace(LocalPlayer player, Vec3 start, Vec3 ray) {
+        HitResult result = RayTraceHandler.rayTrace(player, player.level(), start, ray,
+                ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE);
+        return result instanceof BlockHitResult hit && result.getType() == HitResult.Type.BLOCK ? hit : null;
+    }
 
-        setCurrentTarget(null);
+    private static ReacharoundTarget shifted(LocalPlayer player, InteractionHand hand, PlacementRay ray, Direction dir) {
+        BlockHitResult hit = trace(player, ray.start().relative(dir, -0.5), ray.delta());
+        if (hit == null || !withinReach(player, hit.getBlockPos())) return null;
+        BlockPos pos = hit.getBlockPos().relative(dir);
+        if (dir.getAxis() == Direction.Axis.Y && (pos.getY() - player.getY()) * dir.getStepY() <= 1) return null;
+        if (!withinReach(player, pos) || !player.level().getBlockState(pos).canBeReplaced()) return null;
+        var candidate = new ReacharoundTarget(pos, dir, hand, null, false);
+        return hit(player, candidate) == null ? null : candidate;
+    }
 
-        if (client.player != null)
-            PlacementFeature.checkPlayerReacharoundTarget(client.player);
-
-        if (getCurrentTarget() != null) {
-            if (PlacementFeature.ticksDisplayed < config.indicatorAnimationDuration) {
-                PlacementFeature.ticksDisplayed++;
-            }
-        } else {
-            PlacementFeature.ticksDisplayed = 0;
+    private static BlockHitResult hit(LocalPlayer player, ReacharoundTarget target) {
+        BlockState support = player.level().getBlockState(target.support());
+        SlabType half = support.getValueOrElse(BlockStateProperties.SLAB_TYPE, null);
+        Direction dir = target.dir();
+        if (dir.getAxis().isHorizontal()) {
+            if (RepeatTarget.inert(player.level(), target.support(), support)) return RepeatTarget.supportHit(target.support(), dir,
+                    half == SlabType.TOP ? SlabType.TOP : SlabType.BOTTOM);
+            if (!client.isLocalServer()) return null;
+            Vec3 location = Vec3.atBottomCenterOf(target.pos()).add(0, half == SlabType.TOP ? 0.75 : 0.25, 0);
+            return new BlockHitResult(location, dir.getOpposite(), target.pos(), false);
         }
+        if (RepeatTarget.inert(player.level(), target.support(), support)) {
+            if (dir == Direction.UP && half == SlabType.BOTTOM || dir == Direction.DOWN && half == SlabType.TOP)
+                return new BlockHitResult(Vec3.atCenterOf(target.support()), dir, target.support(), false);
+            return RepeatTarget.supportHit(target.support(), dir, null);
+        }
+        return client.isLocalServer() ? new BlockHitResult(Vec3.atCenterOf(target.pos()), dir, target.pos(), false) : null;
+    }
+
+    public static void tick(Minecraft mc) {
+        ContinuousPlacement.endTick(mc);
+        LocalPlayer player = mc.player;
+        ReacharoundTarget next = null;
+        if (config.enabled && player != null && mc.level != null && mc.gui.screen() == null) {
+            InteractionHand hand = player.getMainHandItem().getItem() instanceof BlockItem
+                    ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
+            ReacharoundTarget raw = find(player, hand);
+            if (raw != null) next = preview(player, raw);
+        }
+        currentTarget = next;
+        ticksDisplayed = currentTarget == null ? 0 : Math.min(ticksDisplayed + 1, config.indicatorAnimationDuration);
     }
 
     public static InteractionResult useItem(Player player, Level world, InteractionHand hand) {
-        ItemStack itemStack = player.getItemInHand(hand);
-
-        if (!world.isClientSide()) {
+        if (!world.isClientSide() || !config.enabled || player != client.player || client.gameMode == null)
             return InteractionResult.PASS;
-        }
+        // Leawind refreshes the pick on interaction. Never apply the previous tick's HUD target.
+        ReacharoundTarget target = find(client.player, hand);
+        if (target == null) return InteractionResult.PASS;
+        ItemStack stack = player.getItemInHand(hand);
+        if (!place(client, hand, stack, hit(client.player, target))) return InteractionResult.PASS;
+        ContinuousPlacement.bridge(target);
+        return InteractionResult.SUCCESS;
+    }
 
-        if (config.enabled && (hand != InteractionHand.OFF_HAND || (hand == InteractionHand.OFF_HAND && config.offhand))) {
-            if (PlacementFeature.executeReacharound(client, hand, itemStack)) {
-                return InteractionResult.SUCCESS;
-            }
-        }
-
-        return InteractionResult.PASS;
+    static boolean place(Minecraft mc, InteractionHand hand, ItemStack stack, BlockHitResult hit) {
+        int count = stack.getCount();
+        InteractionResult result = mc.gameMode.useItemOn(mc.player, hand, hit);
+        if (!result.consumesAction()) return false;
+        mc.player.swing(hand, stack.getInteractAnimation(), false);
+        if (!stack.isEmpty() && (stack.getCount() != count || mc.player.isCreative())) mc.player.itemUsed(hand);
+        return true;
     }
 
     public static void keybindToggle(Minecraft client) {
@@ -302,22 +184,4 @@ public class PlacementFeature {
         }
     }
 
-    public record ReacharoundTarget(BlockPos pos, Direction dir, InteractionHand hand) {
-    }
-
-    // Ray trace cache key
-    private record RayTraceKey(Vec3 start, Vec3 end, ClipContext.Block shapeType,
-                               ClipContext.Fluid fluidHandling) {
-
-        @Override
-        public boolean equals(Object obj) {
-            if (this == obj) return true;
-            if (obj == null || getClass() != obj.getClass()) return false;
-            RayTraceKey that = (RayTraceKey) obj;
-            return Objects.equals(start, that.start) &&
-                    Objects.equals(end, that.end) &&
-                    shapeType == that.shapeType &&
-                    fluidHandling == that.fluidHandling;
-        }
-    }
 }

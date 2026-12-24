@@ -1,7 +1,7 @@
 package com.spanser.reacharound.client.gui;
 
 import com.spanser.reacharound.client.feature.PlacementFeature;
-import com.spanser.reacharound.client.handler.RayTraceHandler;
+import net.minecraft.core.Direction;
 import com.spanser.reacharound.config.ReacharoundConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -74,7 +74,7 @@ public class Hud {
 
     public void renderStyleDefault(GuiGraphicsExtractor graphics, int color) {
         if (PlacementFeature.isVertical()) {
-            if ((client.player != null ? RayTraceHandler.aimXRot(client.player) : 0) < 0) {
+            if (PlacementFeature.getCurrentTarget().dir() == Direction.UP) {
                 graphics.pose().translate(0, -4);
             } else {
                 graphics.pose().translate(0, 4);

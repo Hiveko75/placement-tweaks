@@ -2,6 +2,8 @@ package com.spanser.reacharound.config;
 
 public class ReacharoundConfig {
     public boolean enabled = true;
+    public boolean continuousPlacement = true;
+    public boolean cameraAim = true;
     public boolean offhand = true;
     public boolean render2d = false;
     public boolean render3d = true;
