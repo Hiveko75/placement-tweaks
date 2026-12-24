@@ -1,35 +1,43 @@
 {
   "schemaVersion": 1,
-  "id": "reacharound",
+  "id": "placement-tweaks",
   "version": "${version}",
-  "name": "Reacharound",
-  "description": "Reacharound block placement.",
+  "name": "Placement Tweaks",
+  "description": "Bedrock-like block placement: place blocks in front of you, below you and above you at an edge, and hold the button to build rows, bridges and walls. Based on Reacharound by spAnser, whose core came from Quark by Vazkii.",
   "authors": [
-    "spAnser"
+    "Hiveko"
+  ],
+  "contributors": [
+    "spAnser (Reacharound)",
+    "Vazkii (Quark)"
   ],
   "contact": {
-    "homepage": "https://github.com/spAnser/reacharound",
-    "issues": "https://github.com/spAnser/reacharound/issues",
-    "sources": "https://github.com/spAnser/reacharound"
+    "sources": "https://github.com/Hiveko75/placement-tweaks",
+    "issues": "https://github.com/Hiveko75/placement-tweaks/issues"
   },
-  "license": "See LICENSE.md",
-  "icon": "assets/reacharound/icon.png",
+  "license": "CC-BY-NC-SA-3.0",
+  "icon": "assets/placement-tweaks/icon.png",
   "environment": "*",
   "entrypoints": {
     "client": [
-      "com.spanser.reacharound.Reacharound"
+      "io.github.hiveko.placementtweaks.PlacementTweaks"
     ],
     "main": [],
     "modmenu": [
-      "com.spanser.reacharound.client.integrations.ReacharoundModMenu"
+      "io.github.hiveko.placementtweaks.client.integrations.PlacementTweaksModMenu"
     ]
   },
-  "mixins": ["reacharound.client.mixins.json"],
+  "mixins": [
+    "placement-tweaks.client.mixins.json"
+  ],
   "depends": {
     "fabricloader": ">=0.19.3",
     "fabric-api": "*",
     "minecraft": "26.4.1",
     "java": ">=25"
+  },
+  "breaks": {
+    "reacharound": "*"
   },
   "recommends": {
     "cloth-config2": "*",

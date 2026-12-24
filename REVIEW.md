@@ -1,3 +1,7 @@
+> 24 Dec 2026: the mod is called **Placement Tweaks** now (id `placement-tweaks`, package `io.github.hiveko.placementtweaks`).
+> The text below is from before the rename. There, "Reacharound" is this mod, except where it says "original Reacharound",
+> and `-Dreacharound.trace` is now `-Dplacement-tweaks.trace`.
+
 # Reacharound prototype 4 for Minecraft 26.4.1
 
 Local branch `test/bedrock-placement-26.4.1-v4` starts at 4db26fa with the full uncommitted prototype 3 source copied in first. Compare working files with the v3 folder. The two branch tips alone have identical code. No mod build, installation or launch for v4.

@@ -23,25 +23,25 @@ $libraries = foreach ($library in $metadata.libraries) {
     }
 }
 $cp = (@("$versionPath.jar") + $libraries) -join [IO.Path]::PathSeparator
-$temp = Join-Path ([IO.Path]::GetTempPath()) ("reacharound-check-" + [guid]::NewGuid())
-$package = 'com/spanser/reacharound/client/feature'
+$temp = Join-Path ([IO.Path]::GetTempPath()) ("placement-tweaks-check-" + [guid]::NewGuid())
+$package = 'io/github/hiveko/placementtweaks/client/feature'
 $folder = Join-Path $temp $package
 [void][IO.Directory]::CreateDirectory($folder)
 foreach ($file in 'RowPath.java','RepeatTarget.java','SlabPreview.java','Predictions.java','PredictionSource.java','PlacementFeature.java','ContinuousPlacement.java') {
     Copy-Item -LiteralPath "$root/src/main/java/$package/$file" -Destination $folder
 }
-$handler = 'com/spanser/reacharound/client/handler'
+$handler = 'io/github/hiveko/placementtweaks/client/handler'
 [void][IO.Directory]::CreateDirectory("$temp/$handler")
 foreach ($file in 'PlacementRay.java','RayTraceHandler.java') {
     Copy-Item -LiteralPath "$root/src/main/java/$handler/$file" -Destination "$temp/$handler"
 }
 Copy-Item -LiteralPath "$PSScriptRoot/MotionCheck.java","$PSScriptRoot/BlockCheck.java","$PSScriptRoot/ControllerCheck.java" -Destination $folder
-$mod = 'com/spanser/reacharound'
-foreach ($name in 'config/ReacharoundConfig.java','client/integrations/AccuratePlacement.java','client/integrations/AxiomPlacement.java','client/integrations/LeawindPlacement.java') {
+$mod = 'io/github/hiveko/placementtweaks'
+foreach ($name in 'config/PlacementTweaksConfig.java','client/integrations/AccuratePlacement.java','client/integrations/AxiomPlacement.java','client/integrations/LeawindPlacement.java') {
     [void][IO.Directory]::CreateDirectory((Split-Path "$temp/$mod/$name"))
     Copy-Item -LiteralPath "$root/src/main/java/$mod/$name" -Destination "$temp/$mod/$name"
 }
-Copy-Item -LiteralPath "$PSScriptRoot/Reacharound.stub" -Destination "$temp/$mod/Reacharound.java"
+Copy-Item -LiteralPath "$PSScriptRoot/PlacementTweaks.stub" -Destination "$temp/$mod/PlacementTweaks.java"
 Push-Location -LiteralPath $temp
 try {
     if ($AxiomJar) {
@@ -62,7 +62,7 @@ try {
             $reader = [IO.StreamReader]::new($lw.GetEntry('leawind_third_person.mixins.json').Open())
             try { $other = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
         } finally { $lw.Dispose() }
-        $ours = Get-Content -Raw -LiteralPath "$root/src/main/resources/reacharound.client.mixins.json" | ConvertFrom-Json
+        $ours = Get-Content -Raw -LiteralPath "$root/src/main/resources/placement-tweaks.client.mixins.json" | ConvertFrom-Json
         if ($other.client -notcontains 'interaction.MinecraftInteractionMixin') { throw 'Leawind pick registration' }
         $other.client = @('interaction.MinecraftInteractionMixin')
         $ours.client = @('HeldUseMixin')

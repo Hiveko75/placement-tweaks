@@ -1,0 +1,10 @@
+package io.github.hiveko.placementtweaks;
+import io.github.hiveko.placementtweaks.config.PlacementTweaksConfig;
+import net.minecraft.client.KeyMapping;
+public final class PlacementTweaks {
+    public static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger("test");
+    private static final PlacementTweaks TEST = new PlacementTweaks();
+    public PlacementTweaksConfig config = new PlacementTweaksConfig();
+    public KeyMapping keyBindingToggle;
+    public static PlacementTweaks getInstance() { return TEST; }
+}

@@ -1,7 +1,0 @@
-{
-  "required": true,
-  "package": "com.spanser.reacharound.client.mixin",
-  "compatibilityLevel": "JAVA_25",
-  "client": ["HeldUseMixin", "PlacedBlockMixin", "PredictionMixin"],
-  "injectors": { "defaultRequire": 1 }
-}

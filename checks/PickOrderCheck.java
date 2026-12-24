@@ -1,4 +1,4 @@
-package com.spanser.reacharound.client.mixin;
+package io.github.hiveko.placementtweaks.client.mixin;
 
 import com.llamalad7.mixinextras.MixinExtrasBootstrap;
 import java.io.*;
@@ -58,16 +58,16 @@ public final class PickOrderCheck extends FabricLauncherBase {
         for (var insn : pick.instructions) {
             if (insn instanceof MethodInsnNode call) {
                 if (call.name.contains("afterVanillaPick")) calls.add("Leawind");
-                if (call.name.contains("reacharound$sample")) calls.add("Reacharound");
+                if (call.name.contains("placementtweaks$sample")) calls.add("Placement Tweaks");
             }
             if (insn.getOpcode() == org.objectweb.asm.Opcodes.RETURN) {
-                if (!calls.equals(List.of("Leawind", "Reacharound")))
+                if (!calls.equals(List.of("Leawind", "Placement Tweaks")))
                     throw new AssertionError("pick exit " + exits + " order " + calls);
                 calls.clear();
                 exits++;
             }
         }
         if (exits != 3 || !calls.isEmpty()) throw new AssertionError("Unexpected pick exits " + exits);
-        System.out.println("PASS Leawind before Reacharound at all three returns, " + args[0] + " registered first");
+        System.out.println("PASS Leawind before Placement Tweaks at all three returns, " + args[0] + " registered first");
     }
 }

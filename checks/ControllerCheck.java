@@ -1,4 +1,4 @@
-package com.spanser.reacharound.client.feature;
+package io.github.hiveko.placementtweaks.client.feature;
 
 import java.util.HashMap;
 import net.minecraft.client.*;
@@ -71,7 +71,7 @@ public final class ControllerCheck {
     }
 
     static final class World extends ClientLevel implements PredictionSource {
-        public int reacharound$currentSequence() { return clicks; }
+        public int placementtweaks$currentSequence() { return clicks; }
         World() { super(null, null, null, null, 0, 0, null, 0); }
         HashMap<BlockPos, BlockState> cells;
         WorldBorder border;
@@ -372,7 +372,7 @@ public final class ControllerCheck {
         // Repeat the reacharound above a two-block wall while the crosshair misses the top.
         feet = new Vec3(.5, -2, -2);
         start(Blocks.STONE, Direction.UP, feet);
-        ContinuousPlacement.bridge(new PlacementFeature.ReacharoundTarget(ORIGIN, Direction.UP, MAIN, null, true));
+        ContinuousPlacement.bridge(new PlacementFeature.PlacementTarget(ORIGIN, Direction.UP, MAIN, null, true));
         point(ORIGIN, Direction.NORTH);
         check(tick() && clicks == 0, "vertical reacharound retains held-use guard");
         world.lip = ORIGIN.east().below();
@@ -437,7 +437,7 @@ public final class ControllerCheck {
         check(tick() && clicks == 0, "a mob crossing the aim clears surface samples");
         start(Blocks.STONE, Direction.UP);
         sampleCell(a, Direction.UP);
-        var config = com.spanser.reacharound.Reacharound.getInstance().config;
+        var config = io.github.hiveko.placementtweaks.PlacementTweaks.getInstance().config;
         config.continuousPlacement = false;
         check(!tick() && clicks == 0, "disabling held rows discards queued samples");
         config.continuousPlacement = true;
@@ -599,7 +599,7 @@ public final class ControllerCheck {
 
         for (boolean fly : new boolean[]{true, false}) {
             start(Blocks.STONE, Direction.EAST, START.add(-1, 0, 0), fly);
-            ContinuousPlacement.bridge(new PlacementFeature.ReacharoundTarget(ORIGIN, Direction.EAST, MAIN, null, true));
+            ContinuousPlacement.bridge(new PlacementFeature.PlacementTarget(ORIGIN, Direction.EAST, MAIN, null, true));
             sampleCell(ORIGIN.north(), Direction.EAST);
             check(tick() && clicks == (fly ? 1 : 0), "shifted horizontal start respects flight");
         }
@@ -615,7 +615,7 @@ public final class ControllerCheck {
             Vec3 from = START.relative(back, 1.8);
             start(Blocks.STONE, side, airborne ? from.add(0, .35, 0) : from, false, airborne, false);
             world.cells.put(ORIGIN.relative(back, 2), Blocks.GLASS.defaultBlockState());
-            if (shifted) ContinuousPlacement.bridge(new PlacementFeature.ReacharoundTarget(ORIGIN, side, MAIN, null, true));
+            if (shifted) ContinuousPlacement.bridge(new PlacementFeature.PlacementTarget(ORIGIN, side, MAIN, null, true));
             check(tick() && clicks == 0, "approach waits for support");
             rider.velocity = Vec3.ZERO;
             for (int i = 1; i <= 23; i++) {
@@ -740,7 +740,7 @@ public final class ControllerCheck {
             BlockPos ahead = ORIGIN.relative(side);
             start(Blocks.STONE, side, START.relative(side, 1.5).add(0, -1, 0), false, false, false,
                     !ground.equals("filled later"));
-            if (shifted) ContinuousPlacement.bridge(new PlacementFeature.ReacharoundTarget(ORIGIN, side, MAIN, null, true));
+            if (shifted) ContinuousPlacement.bridge(new PlacementFeature.PlacementTarget(ORIGIN, side, MAIN, null, true));
             world.cells.put(ahead.below(), Blocks.STONE.defaultBlockState());
             world.checkBody = true;
             rider.velocity = new Vec3(0, .1, 0);
@@ -1076,7 +1076,7 @@ public final class ControllerCheck {
             Vec3 from = new Vec3(-.5, y, .5);
             start(block, Direction.EAST, from);
             world.checkBody = true;
-            ContinuousPlacement.bridge(new PlacementFeature.ReacharoundTarget(ORIGIN, Direction.EAST, MAIN, null, true));
+            ContinuousPlacement.bridge(new PlacementFeature.PlacementTarget(ORIGIN, Direction.EAST, MAIN, null, true));
             for (int i = 1; i <= 30; i++) {
                 move(from.add(i * .1, 0, 0));
                 check(tick(), "hold to corner");
@@ -1175,14 +1175,14 @@ public final class ControllerCheck {
         var mods = loader.getClass().getDeclaredField("modMap");
         mods.setAccessible(true);
         ((java.util.Map) mods.get(loader)).put("axiom", null);
-        var guard = com.spanser.reacharound.client.integrations.AxiomPlacement.class;
+        var guard = io.github.hiveko.placementtweaks.client.integrations.AxiomPlacement.class;
         set(guard, null, "checks", new java.lang.invoke.MethodHandle[0]);
         var type = Class.forName("com.moulberry.axiom.ContextMenuManager");
         var manager = type.getMethod("getInstance").invoke(null);
         var open = type.getMethod("open", net.minecraft.client.gui.screens.Screen.class);
         var close = type.getMethod("close");
         var active = type.getMethod("isActive");
-        check(!com.spanser.reacharound.client.integrations.AxiomPlacement.busy(), "Axiom idle");
+        check(!io.github.hiveko.placementtweaks.client.integrations.AxiomPlacement.busy(), "Axiom idle");
         var original = client.options.keyUse;
         for (boolean toggle : new boolean[]{false, true}) for (String action : new String[]{"walk", "fly", "sweep", "waiting"}) {
             original.setDown(false);
@@ -1207,7 +1207,7 @@ public final class ControllerCheck {
             open.invoke(manager, menu);
             if (client.remote) ContinuousPlacement.acknowledge(world, clicks);
             check((boolean)active.invoke(manager) && client.gui.screen() == null, "Axiom overlay");
-            check(com.spanser.reacharound.client.integrations.AxiomPlacement.busy(), "Axiom owns the menu");
+            check(io.github.hiveko.placementtweaks.client.integrations.AxiomPlacement.busy(), "Axiom owns the menu");
             boolean down = key.isDown();
             check(down == toggle, "Axiom key release in Hold and Toggle");
             for (int i = 1; i <= 3; i++) {
@@ -1252,7 +1252,7 @@ public final class ControllerCheck {
             sampleCell(queued, Direction.UP);
             sampleCell(goal, Direction.UP);
             check(tick() && order.equals(java.util.List.of(a, b)), "initial window on " + reason);
-            var config = com.spanser.reacharound.Reacharound.getInstance().config;
+            var config = io.github.hiveko.placementtweaks.PlacementTweaks.getInstance().config;
             switch (reason) {
                 case "release" -> {
                     client.options.keyUse.setDown(false);
@@ -1510,7 +1510,7 @@ public final class ControllerCheck {
         move(START.add(1.25, 0, 0));
         check(tick() && clicks == 1, "edge transition preserves initial pending placement");
         client.remote = false;
-        var cfg = com.spanser.reacharound.Reacharound.getInstance().config;
+        var cfg = io.github.hiveko.placementtweaks.PlacementTweaks.getInstance().config;
         cfg.continuousPlacement = false;
         start(Blocks.STONE, Direction.UP);
         check(!tick() && clicks == 0, "rows disabled");

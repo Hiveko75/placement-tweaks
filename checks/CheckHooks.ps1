@@ -5,8 +5,8 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $resources = "$root/src/main/resources"
 $manifest = Get-Content -Raw -LiteralPath "$resources/fabric.mod.json" | ConvertFrom-Json
-if ($manifest.mixins -notcontains 'reacharound.client.mixins.json') { throw 'Missing mixin file' }
-$mixin = Get-Content -Raw -LiteralPath "$resources/reacharound.client.mixins.json" | ConvertFrom-Json
+if ($manifest.mixins -notcontains 'placement-tweaks.client.mixins.json') { throw 'Missing mixin file' }
+$mixin = Get-Content -Raw -LiteralPath "$resources/placement-tweaks.client.mixins.json" | ConvertFrom-Json
 $folder = "$root/src/main/java/" + $mixin.package.Replace('.', '/')
 foreach ($name in 'HeldUseMixin','PlacedBlockMixin','PredictionMixin') {
     if ($mixin.client -notcontains $name -or !(Test-Path -LiteralPath "$folder/$name.java")) {

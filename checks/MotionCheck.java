@@ -1,6 +1,6 @@
-package com.spanser.reacharound.client.feature;
+package io.github.hiveko.placementtweaks.client.feature;
 
-import com.spanser.reacharound.client.handler.PlacementRay;
+import io.github.hiveko.placementtweaks.client.handler.PlacementRay;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.state.properties.SlabType;

@@ -1,4 +1,4 @@
-package com.spanser.reacharound.client.feature;
+package io.github.hiveko.placementtweaks.client.feature;
 
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
