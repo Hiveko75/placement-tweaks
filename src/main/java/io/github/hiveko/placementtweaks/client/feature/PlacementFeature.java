@@ -77,7 +77,14 @@ public class PlacementFeature {
                 || player.isSpectator() || client.getCameraEntity() != player
                 || !(player.getItemInHand(hand).getItem() instanceof BlockItem)
                 || (hand == InteractionHand.OFF_HAND && !config.offhand) || AxiomPlacement.busy()) return null;
-        return find(player, hand, PlacementRay.forPlayer(player, config.cameraAim));
+        PlacementRay ray = PlacementRay.forPlayer(player, config.cameraAim);
+        PlacementTarget target = find(player, hand, ray);
+        if (target != null || ray == null || config.axis == 2 || trace(player, ray.start(), ray.delta()) != null) return target;
+        // Further along an edge the view goes more along it than across it. Try the other direction too.
+        Vec3 view = ray.delta();
+        Direction across = ray.facing().getAxis() == Direction.Axis.X
+                ? view.z > 0 ? Direction.SOUTH : Direction.NORTH : view.x > 0 ? Direction.EAST : Direction.WEST;
+        return shifted(player, hand, ray, across);
     }
 
     // A horizontal bridge can turn. An upper or lower lip must keep its initial face.

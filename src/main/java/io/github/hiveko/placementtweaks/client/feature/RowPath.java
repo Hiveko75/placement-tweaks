@@ -161,6 +161,8 @@ final class RowPath {
 
     boolean matchesFace(Direction face) { return plane == face; }
 
+    boolean turned(Vec3 aim) { return look.distanceToSqr(aim) > 1.0e-6; }
+
     void holdFlight(Vec3 feet) {
         anchor = feet;
         flightCursor = last;

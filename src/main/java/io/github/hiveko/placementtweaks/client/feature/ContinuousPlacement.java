@@ -53,6 +53,10 @@ public final class ContinuousPlacement implements RowPath.Surface {
     private boolean failedUse;
     private boolean updating;
     private Direction verticalEdge;
+    // Outwards from the edge where this hold began, until the player builds on by walking or flying.
+    private Direction ledge;
+    private BlockPos ledgeGoal;
+    private Vec3 lastFeet;
     private BlockPos approach;
     // Current picks expire each tick. Only a full server window can defer a
     // supported sweep hit. Never store an interaction or a mutable position.
@@ -141,6 +145,7 @@ public final class ContinuousPlacement implements RowPath.Surface {
         if (target.dir().getAxis().isHorizontal()) {
             active.row.startSurface(target.dir());
             active.startHorizontal(target.support());
+            active.ledge = target.dir();
         } else {
             active.approach = null;
             // Keep the first vertical reacharound under the same held-use guard.
@@ -279,6 +284,8 @@ public final class ContinuousPlacement implements RowPath.Surface {
             return;
         }
         Vec3 feet = player.position();
+        boolean still = lastFeet != null && feet.distanceToSqr(lastFeet) < 4.0e-4;
+        lastFeet = feet;
         boolean flying = player.getAbilities().flying;
         boolean shift = player.isShiftKeyDown();
         if (flying) approach = null;
@@ -322,8 +329,14 @@ public final class ContinuousPlacement implements RowPath.Surface {
             // A mob in the crosshair is irrelevant to a footstep. Collision is still mandatory.
             BlockPos ahead = row.walkingTarget(this, feet, target.half() == SlabType.BOTTOM ? 0.5 : 1, waitingForReply);
             if (ahead != null || row.bridging()) {
-                if (!waitingForReply && ahead != null && feet.y >= row.last.getY() + 0.45 && feet.y <= row.last.getY() + 2.3)
+                if (waitingForReply) return;
+                if (ahead == null) {
+                    if (still && player.onGround()) alongLedge(mc, ray, feet, aim, false);
+                } else if (feet.y >= row.last.getY() + 0.45 && feet.y <= row.last.getY() + 2.3) {
+                    BlockPos before = row.last;
                     row.walk(this, feet, aim, ahead);
+                    if (!row.last.equals(before)) ledge = null;
+                }
                 return;
             }
         }
@@ -343,6 +356,8 @@ public final class ContinuousPlacement implements RowPath.Surface {
             }
             return;
         }
+
+        if (still && (flying || player.onGround()) && alongLedge(mc, ray, feet, aim, flying)) return;
 
         // A genuine footstep off the edge takes priority over old surface hits.
         if (!flying && !player.onGround() && verticalEdge == null && row.canStartEdge()
@@ -396,7 +411,71 @@ public final class ContinuousPlacement implements RowPath.Surface {
             if (edge != null) left -= row.sweepSteps(this, feet, aim, edge.pos(), edge.dir(), false, flying, left);
         }
         if (left == RowPath.LIMIT && flying && allowFlight && verticalEdge == null && !failedUse && !stopped)
-            row.flight(this, feet, aim, target.half() != null);
+            flight(feet, aim);
+    }
+
+    private void flight(Vec3 feet, Vec3 aim) {
+        BlockPos before = row.last;
+        row.flight(this, feet, aim, target.half() != null);
+        if (!row.last.equals(before)) ledge = null;
+    }
+
+    /**
+     * A row that began at an edge, with the player standing still: it follows the crosshair at the height of the row,
+     * along the edge and then outwards, line by line. There is no surface to click there, so the cell is the one where
+     * the view passes the top of the row (from below, its underside).
+     */
+    private boolean alongLedge(Minecraft mc, PlacementRay ray, Vec3 feet, Vec3 aim, boolean flying) {
+        if (ledge == null) return false;
+        BlockPos goal = row.turned(aim) ? ledgeCell(mc, ray) : ledgeGoal;
+        ledgeGoal = null;
+        if (goal == null || goal.equals(row.last) || !inRange(goal) || !replaceable(goal)) return false;
+        // Fill a straight skip. Between two lines only the cell under the crosshair is certain.
+        boolean straight = goal.getX() == row.last.getX() || goal.getZ() == row.last.getZ();
+        Direction dir = row.toward(goal);
+        BlockPos cursor = row.last;
+        int placed = 0;
+        while (placed < RowPath.LIMIT && pending.ready(flying) && !cursor.equals(goal)) {
+            cursor = straight ? cursor.relative(dir) : goal;
+            if (!replaceable(cursor)) continue;
+            Direction side = canAttach(cursor.relative(dir.getOpposite()), dir) ? dir : ledgeSide(cursor);
+            if (side == null) return placed > 0;
+            if (!row.bridging()) {
+                row.bridge();
+                approach = null;
+            }
+            if (!step(cursor, side)) return true;
+            row.advance(cursor, feet, aim, false);
+            placed++;
+        }
+        if (!cursor.equals(goal)) ledgeGoal = goal;
+        return true;
+    }
+
+    private Direction ledgeSide(BlockPos cell) {
+        if (canAttach(cell.relative(ledge.getOpposite()), ledge)) return ledge;
+        for (Direction side : Direction.Plane.HORIZONTAL) if (canAttach(cell.relative(side.getOpposite()), side)) return side;
+        return null;
+    }
+
+    private BlockPos ledgeCell(Minecraft mc, PlacementRay ray) {
+        if (mc.hitResult.getType() == HitResult.Type.ENTITY) return null;
+        SlabType half = target.half();
+        double top = row.last.getY() + (half == SlabType.BOTTOM ? 0.5 : 1), bottom = row.last.getY() + (half == SlabType.TOP ? 0.5 : 0);
+        Vec3 start = ray.start(), delta = ray.delta();
+        double y = start.y > top && delta.y < 0 ? top : start.y < bottom && delta.y > 0 ? bottom : Double.NaN;
+        double t = (y - start.y) / delta.y;
+        if (!(t <= 1)) return null;
+        Vec3 point = start.add(delta.scale(t));
+        // The floor beside the row is met at the same height. Anything nearer hides the place.
+        if (mc.hitResult.getType() == HitResult.Type.BLOCK
+                && start.distanceTo(mc.hitResult.getLocation()) < start.distanceTo(point) - 0.05) return null;
+        // A quarter of a block over the side of the line is still this line, so a hand that is not quite steady keeps it.
+        Direction.Axis across = ledge.getAxis();
+        int line = row.last.get(across);
+        double off = point.get(across) - line;
+        if (off > -0.25 && off < 1.25) point = point.with(across, line + 0.5);
+        return BlockPos.containing(point.x, row.last.getY(), point.z);
     }
 
     private boolean stillSweeping(Minecraft mc) {

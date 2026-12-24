@@ -22,7 +22,7 @@ New since e266280. Checked outside the game only.
 `checks/FastCheck.java` uses the game's shapes and rays with five frames per tick: nine kinds of blocks swept at three speeds,
 swept away, held still, bridged backwards and stacked while jumping, eight blocks that react, the door case, every item group
 switched on and off, both hands, a changed slot, a refilled hand, sand over air, and the mod switched off. Doors, pairs of doors
-and trapdoors really open in it, also with Axiom's Fast Place rebuilt from reading 6.2.1. It passes 20,496 assertions, and the
+and trapdoors really open in it, also with Axiom's Fast Place rebuilt from reading 6.2.1. It passes 22,762 assertions, and the
 older checks pass as before (47,724 motion, 865 block, 36,654 controller). All mixins were applied to the
 classes of 26.4.1 in memory, and each hook is where it should be. The same was done together with
 the hooks of Axiom 6.2.1 and of Convenience Tweaks' double doors, in both load orders. Accurate Block Placement and Leawind were
@@ -209,6 +209,9 @@ The v3 test that switched from a floor to an unbacked wall within a hold failed 
 44. On a server with some delay, sweep with stairs and check that no block disappears again.
 45. Stand on the ground, one to three blocks from a wall, and build it five wide and five high: hold and sweep each line, then
     release. Lines three to five use the outline at the edge. No line may stop after its first blocks.
+46. Stand still at the edge of a cliff, start at the left end and hold: sweep along the edge, then outwards and back, two or
+    three lines. Nothing may go on top of the new blocks. Then walk off the edge with the button held: only a bridge under
+    the feet. Repeat while hovering, and with a row started from below at the edge of a roof.
 
 A sweep interrupted by the player's body can still pause. Directional blocks may require a matching face. The existing multi-version workflow does not select this local test branch.
 

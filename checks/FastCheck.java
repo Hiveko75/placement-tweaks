@@ -41,6 +41,7 @@ import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.level.block.state.properties.DoorHingeSide;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.block.state.properties.Half;
@@ -666,6 +667,148 @@ public final class FastCheck {
                 }
     }
 
+    private static String at(List<BlockPos> list) { return list.stream().map(BlockPos::toShortString).toList().toString(); }
+
+    /** Only the lines given, each from x -left to x right, and nothing else. */
+    private static void lines(int y, int from, int to, int first, int last, String name) {
+        for (int z = first; z <= last; z++) for (int x = from; x <= to; x++)
+            check(placed.contains(new BlockPos(x, y, z)), "missing " + x + " in line " + z + ", " + name + " " + at(placed));
+        check(placed.size() == (to - from + 1) * (last - first + 1), "nothing else, " + name + " " + at(placed));
+    }
+
+    private static void ledge(Item item, boolean flying) throws Exception {
+        reset(item, null);
+        edges = true;
+        rider.abilities.flying = flying;
+        for (int x = -8; x <= 8; x++) for (int z = -6; z <= 0; z++)
+            world.cells.put(new BlockPos(x, -1, z), Blocks.STONE.defaultBlockState());
+        stand(.5, 0, .7);
+    }
+
+    /** Rows in the air in front of an edge, with the button held for all lines: along the edge, then the next line outwards. */
+    private static void ledges() throws Exception {
+        for (Block block : new Block[]{Blocks.STONE, Blocks.GLASS, Blocks.OAK_LOG}) for (double range : new double[]{4.5, 5})
+            for (boolean flying : new boolean[]{false, true}) for (int ticks : new int[]{5, 12, 30, 60}) for (double shake : new double[]{0, .12}) {
+                String name = block + ", reach " + range + ", " + ticks + " ticks" + (flying ? ", flying" : "") + (shake > 0 ? ", shaking" : "");
+                ledge(block.asItem(), flying);
+                reach = range;
+                int half = range == 5 ? 4 : 3;
+                look(.5 - half, 0, 1.3);
+                press();
+                tick(0, t -> {});
+                check(placed.equals(List.of(new BlockPos(-half, -1, 1))), "the first block at the end of the edge, " + name + at(placed));
+                run(ticks + 5, t -> look(.5 - half + 2 * half * Math.min(1, t / ticks), 0, 1.4 + shake * Math.sin(t * 2)));
+                lines(-1, -half, half, 1, 1, name);
+                for (int line = 2; line <= 3; line++) {
+                    int row = line, inner = 2;
+                    double from = (line % 2 == 0 ? half : -inner) + .5, to = (line % 2 == 0 ? -inner : inner) + .5;
+                    double start = line == 2 ? 2.5 : from;
+                    // Outwards at the end of the line, and back along it
+                    if (line == 2) run(ticks, t -> look(from + (start - from) * Math.min(1, t / ticks), 0, 1.4));
+                    run(6, t -> look(start, 0, row - .6 + Math.min(1, t / 4)));
+                    run(ticks + 5, t -> look(start + (to - start) * Math.min(1, t / ticks), 0, row + .4 + shake * Math.sin(t * 2)));
+                    for (int x = -inner; x <= inner; x++) check(placed.contains(new BlockPos(x, -1, line)), "line " + line + " at " + x + ", " + name + at(placed));
+                }
+                check(placed.size() == 2 * half + 1 + 10, "three lines and nothing else, " + name + at(placed));
+                run(20, t -> look(.5 + 4 * Math.sin(t), -.05, .5));
+                check(placed.size() == 2 * half + 1 + 10, "nothing on top, " + name + at(placed));
+            }
+
+        // A still view, or one that only trembles
+        ledge(Items.STONE, false);
+        look(.5, 0, 1.3);
+        press();
+        run(40, t -> look(.5 + .03 * Math.sin(t * 3), 0, 1.3 + .05 * Math.sin(t * 2)));
+        check(placed.size() == 1, "one block for a still view " + at(placed));
+
+        // A still view while the last bit of a flight fades out
+        ledge(Items.STONE, true);
+        look(.9, 0, 1.3);
+        press();
+        tick(0, t -> {});
+        run(20, t -> stand(.5 + t * .015, 0, .7));
+        check(placed.size() == 1, "one block while drifting to a halt " + at(placed));
+
+        // An unsteady line, up to a quarter of a block over both sides
+        ledge(Items.STONE, false);
+        look(-2.5, 0, 1.3);
+        press();
+        tick(0, t -> {});
+        run(45, t -> look(-2.5 + 6 * Math.min(1, t / 40), 0, 1.5 + .68 * Math.sin(t)));
+        lines(-1, -3, 3, 1, 1, "unsteady");
+
+        // Building on by foot is as before: only the cells under the feet, wherever the view goes
+        ledge(Items.STONE, false);
+        look(.5, 0, 1.3);
+        press();
+        tick(0, t -> {});
+        for (int i = 0; i < 25; i++) {
+            double z = .7 + i * .13;
+            tick(i, t -> { stand(.5, 0, z + (t % 1 == 0 ? 1 : t % 1) * .13); look(.5 + 2 * Math.sin(t), 0, z + 2); });
+        }
+        for (BlockPos pos : placed) check(pos.getX() == 0 && pos.getY() == -1 && pos.getZ() >= 1 && pos.getZ() <= 5, "a bridge under the feet " + at(placed));
+        int bridge = placed.size();
+        check(bridge >= 3, "the bridge follows " + at(placed));
+        run(20, t -> look(.5 + 2 * Math.sin(t), 0, 5));
+        check(placed.size() == bridge, "no rows by view after a bridge " + at(placed));
+
+        // Sneaking stops it, and so does the switch for horizontal edges
+        ledge(Items.STONE, false);
+        look(.5, 0, 1.3);
+        press();
+        tick(0, t -> {});
+        rider.sneak = true;
+        run(20, t -> look(.5 + Math.min(2, t / 8), 0, 1.3));
+        check(placed.size() == 1, "not while sneaking " + at(placed));
+        ledge(Items.STONE, false);
+        PlacementTweaks.getInstance().config.axis = 2;
+        look(.5, 0, 1.3);
+        press();
+        run(20, t -> look(.5 + Math.min(2, t / 8), 0, 1.3));
+        check(placed.isEmpty(), "horizontal edges switched off " + at(placed));
+
+        // A gap in the edge is crossed, a block in the way is left alone
+        ledge(Items.STONE, false);
+        world.cells.remove(new BlockPos(1, -1, 0));
+        world.cells.put(new BlockPos(2, -1, 1), Blocks.GLASS.defaultBlockState());
+        look(-.5, 0, 1.3);
+        press();
+        tick(0, t -> {});
+        run(40, t -> look(-.5 + 4 * Math.min(1, t / 30), 0, 1.4));
+        for (int x : new int[]{-1, 0, 1, 3}) check(placed.contains(new BlockPos(x, -1, 1)), "over the gap at " + x + " " + at(placed));
+        check(placed.size() == 4 && world.cells.get(new BlockPos(2, -1, 1)).is(Blocks.GLASS), "and nothing else " + at(placed));
+
+        // Slabs keep their half
+        ledge(Items.STONE_SLAB, false);
+        look(-1.5, 0, 1.3);
+        press();
+        tick(0, t -> {});
+        SlabType kind = world.cells.get(new BlockPos(-2, -1, 1)).getValue(BlockStateProperties.SLAB_TYPE);
+        double top = kind == SlabType.BOTTOM ? -.5 : 0;
+        run(40, t -> look(-1.5 + 4 * Math.min(1, t / 30), top, 1.4));
+        for (int x = -2; x <= 2; x++) check(world.cells.get(new BlockPos(x, -1, 1)) != null
+                && world.cells.get(new BlockPos(x, -1, 1)).getValue(BlockStateProperties.SLAB_TYPE) == kind, "slab at " + x + " " + at(placed));
+
+        // On open ground: line by line towards the player, flat
+        for (int ticks : new int[]{12, 30, 60}) for (boolean flying : new boolean[]{false, true}) {
+            reset(Items.STONE, null);
+            edges = true;
+            rider.abilities.flying = flying;
+            for (int x = -8; x <= 8; x++) for (int z = -6; z <= 8; z++) world.cells.put(new BlockPos(x, -1, z), Blocks.STONE.defaultBlockState());
+            stand(.5, 0, -.8);
+            for (int line = 0; line < 4; line++) {
+                double from = line % 2 == 0 ? -1.5 : 2.5, z = 3.1 - line;
+                if (line == 0) {
+                    look(from, 0, z);
+                    press();
+                    tick(0, t -> {});
+                } else run(6, t -> look(from, 0, z + 1 - Math.min(1, t / 4)));
+                run(ticks + 5, t -> look(from + (1 - 2 * from) * Math.min(1, t / ticks), 0, z));
+            }
+            lines(0, -2, 2, 0, 3, "ground, " + ticks + " ticks" + (flying ? ", flying" : ""));
+        }
+    }
+
     private static void items() throws Exception {
         Item[] each = {Items.IRON_SHOVEL, Items.FLINT_AND_STEEL, Items.ARMOR_STAND, Items.ITEM_FRAME, Items.PIG_SPAWN_EGG};
         String[] names = {"fastTools", "fastTools", "fastArmorStands", "fastItemFrames", "fastSpawnEggs"};
@@ -843,6 +986,7 @@ public final class FastCheck {
         pillar();
         reactions();
         walls();
+        ledges();
         door();
         realDoors();
         twoPart();
