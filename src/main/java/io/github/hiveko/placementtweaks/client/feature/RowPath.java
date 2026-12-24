@@ -240,9 +240,10 @@ final class RowPath {
     static boolean visible(Vec3 eye, BlockPos next, java.util.function.Predicate<Vec3> clear) {
         Vec3 center = Vec3.atCenterOf(next);
         if (clear.test(center)) return true;
-        // A ray to the centre can graze the last cube. Try exposed corners, including the top.
-        double y = eye.y > center.y ? 0.4999 : -0.4999;
-        for (int x = -1; x <= 1; x += 2) for (int z = -1; z <= 1; z += 2) {
+        // A ray to the centre can graze the last cube. Try the corners, on the nearer side first. The other side
+        // counts too: from steeply below, the block under the cell hides all of it but the upper front edge.
+        double near = eye.y > center.y ? 0.4999 : -0.4999;
+        for (double y : new double[]{near, -near}) for (int x = -1; x <= 1; x += 2) for (int z = -1; z <= 1; z += 2) {
             if (clear.test(center.add(x * 0.49, y, z * 0.49))) return true;
         }
         return false;

@@ -69,7 +69,8 @@ public final class FastCheck {
     // Every cell that changed. Axiom's Fast Place does not try these again.
     private static final java.util.Set<BlockPos> changed = new java.util.HashSet<>();
     private static BlockPos[] partner;
-    private static boolean mob, fastPlace;
+    private static boolean mob, fastPlace, edges;
+    private static double reach = 5;
 
     private static <T> T blank(Class<T> type) throws Exception {
         Class<?> unsafe = Class.forName("sun.misc.Unsafe");
@@ -105,6 +106,7 @@ public final class FastCheck {
         public boolean isOutsideBuildHeight(BlockPos pos) { return false; }
         public WorldBorder getWorldBorder() { return border; }
         public boolean isLoaded(BlockPos pos) { return true; }
+        public boolean isClientSide() { return true; }
         public int getMinY() { return -64; }
         public int getHeight() { return 384; }
         public int getMaxY() { return 319; }
@@ -143,10 +145,11 @@ public final class FastCheck {
         public ItemStack getOffhandItem() { return off; }
         public boolean mayUseItemAt(BlockPos p, Direction d, ItemStack s) { return true; }
         public boolean isWithinBlockInteractionRange(BlockPos p, double extra) {
-            return new AABB(p).distanceToSqr(getEyePosition()) <= 25;
+            return new AABB(p).distanceToSqr(getEyePosition()) <= reach * reach;
         }
-        public double blockInteractionRange() { return 5; }
-        public Vec3 getDeltaMovement() { return Vec3.ZERO; }
+        public double blockInteractionRange() { return reach; }
+        Vec3 velocity;
+        public Vec3 getDeltaMovement() { return velocity; }
         public boolean onGround() { return true; }
         public BlockPos blockPosition() { return BlockPos.containing(position()); }
         public boolean swing(InteractionHand h, SwingAnimation a, boolean local) { return true; }
@@ -255,6 +258,8 @@ public final class FastCheck {
                 InteractionResult result = client.gameMode.useItemOn(rider, hand, hit);
                 if (result instanceof InteractionResult.Success || result instanceof InteractionResult.Fail) return;
             }
+            // The mod's own placement at an edge, as Fabric's event calls it for a click in the air
+            if (edges && PlacementFeature.useItem(rider, world, hand).consumesAction()) return;
             if (rider.getItemInHand(hand).getItem() instanceof BucketItem) {
                 client.gameMode.useItem(rider, hand);
                 return;
@@ -321,6 +326,9 @@ public final class FastCheck {
         delay = entityClicks = airUses = 0;
         mob = fastPlace = rider.sneak = rider.using = false;
         partner = null;
+        edges = rider.abilities.flying = false;
+        reach = 5;
+        rider.velocity = Vec3.ZERO;
         changed.clear();
         rider.main = main == null ? ItemStack.EMPTY : stack(main);
         rider.off = off == null ? ItemStack.EMPTY : stack(off);
@@ -340,7 +348,10 @@ public final class FastCheck {
         for (int x = -3; x <= 3; x++) for (int z = from; z <= to; z++) world.cells.put(new BlockPos(x, -1, z), block.defaultBlockState());
     }
 
-    private static void stand(double x, double y, double z) throws Exception { set(Entity.class, rider, "position", new Vec3(x, y, z)); }
+    private static void stand(double x, double y, double z) throws Exception {
+        set(Entity.class, rider, "position", new Vec3(x, y, z));
+        rider.mainSupportingBlockPos = java.util.Optional.of(BlockPos.containing(x, y - .001, z));
+    }
 
     /** Look at a point of the world. */
     private static void look(double x, double y, double z) {
@@ -603,6 +614,58 @@ public final class FastCheck {
         check(placed.isEmpty(), "no fast placement after a click that another mod took");
     }
 
+    /** A wall across the view, from x -4 to 4, its top at the given height. */
+    private static void wallAt(int z, int height) {
+        floor(Blocks.STONE, -6, 8);
+        for (int x = -4; x <= 4; x++) for (int y = 0; y < height; y++)
+            world.cells.put(new BlockPos(x, y, z), Blocks.STONE.defaultBlockState());
+    }
+
+    private static void edgeStart(Item item, int height) throws Exception {
+        reset(item, null);
+        edges = true;
+        wallAt(3, height);
+    }
+
+    private static List<BlockPos> column(int x, int from, int to, int z) {
+        var out = new ArrayList<BlockPos>();
+        for (int y = from; y <= to; y++) out.add(new BlockPos(x, y, z));
+        return out;
+    }
+
+    /**
+     * A wall of five by five from the ground: hold and sweep a line, release, sweep the next line on top. From the third
+     * line on the top is above the eyes and only the outline at the edge is in view.
+     */
+    private static void walls() throws Exception {
+        for (Block block : new Block[]{Blocks.STONE, Blocks.GLASS, Blocks.OAK_LOG})
+            for (double range : new double[]{4.5, 5}) for (double away : new double[]{.8, 1.4, 2, 2.8})
+                for (int ticks : new int[]{10, 20, 40}) for (boolean turn : new boolean[]{true, false}) for (boolean flying : new boolean[]{false, true}) {
+                    reset(block.asItem(), null);
+                    edges = true;
+                    reach = range;
+                    rider.abilities.flying = flying;
+                    floor(Blocks.STONE, -6, 8);
+                    stand(.5, 0, 2 - away);
+                    String name = block + ", reach " + range + ", " + away + " away, " + ticks + " ticks" + (turn ? ", there and back" : "")
+                            + (flying ? ", flying" : "");
+                    for (int line = 0; line < 5; line++) {
+                        double from = turn && line % 2 == 1 ? 2.5 : -1.5, to = 1 - from;
+                        boolean above = line > 1;
+                        // The top of the line below, or just past its edge, with a hand that is not quite steady
+                        double y = line + (above ? .2 : 0), z = above ? 2 : 2.1;
+                        look(from, y, z);
+                        press();
+                        tick(0, t -> {});
+                        run(ticks + 6, t -> look(from + (to - from) * Math.min(1, t / ticks), y + (above ? .1 * Math.sin(t * 2) : 0), z));
+                        client.options.keyUse.setDown(false);
+                        run(5, t -> {});
+                        for (int x = -2; x <= 2; x++) check(placed.contains(new BlockPos(x, line, 2)), "line " + (line + 1) + " at " + x + ", " + name);
+                        check(placed.size() == 5 * (line + 1), "only line " + (line + 1) + ", " + name);
+                    }
+                }
+    }
+
     private static void items() throws Exception {
         Item[] each = {Items.IRON_SHOVEL, Items.FLINT_AND_STEEL, Items.ARMOR_STAND, Items.ITEM_FRAME, Items.PIG_SPAWN_EGG};
         String[] names = {"fastTools", "fastTools", "fastArmorStands", "fastItemFrames", "fastSpawnEggs"};
@@ -779,6 +842,7 @@ public final class FastCheck {
         backwards();
         pillar();
         reactions();
+        walls();
         door();
         realDoors();
         twoPart();
