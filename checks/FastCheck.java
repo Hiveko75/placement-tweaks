@@ -923,7 +923,7 @@ public final class FastCheck {
         check(placed.contains(new BlockPos(3, 0, 4)), "behind the hole " + at(placed));
 
         // In flight: the first blocks set one of eight directions, and a turn on the way does not bend the line
-        for (Block block : new Block[]{Blocks.STONE, Blocks.STONE_SLAB}) for (boolean ground : new boolean[]{true, false})
+        for (Block block : new Block[]{Blocks.STONE, Blocks.STONE_SLAB, Blocks.OAK_LOG, Blocks.BASALT}) for (boolean ground : new boolean[]{true, false})
             for (double speed : new double[]{.12, .35, .9}) for (int way = 0; way < 360; way += 45)
                 for (double off : new double[]{0, 15}) for (int turned : new int[]{0, 40, 90, 180}) flight(block, ground, speed, way + off, off, turned);
 
@@ -974,13 +974,20 @@ public final class FastCheck {
         int far = 0;
         for (BlockPos pos : placed) {
             check(pos.getY() == 0, "one height, " + name + " " + at(placed));
+            if (block.defaultBlockState().hasProperty(BlockStateProperties.AXIS))
+                check(world.getBlockState(pos).getValue(BlockStateProperties.AXIS) == Direction.Axis.Y,
+                        "upright through every step and connector, " + name + " " + pos);
             boolean on = pos.getX() * uz == pos.getZ() * ux;
             // In the air a diagonal has a block in between, always on the same side
             boolean between = !ground && ux != 0 && uz != 0 && (pos.getX() - ux) * uz == pos.getZ() * ux;
             check(on || between, "one direction, " + name + " " + at(placed));
             if (on) far = Math.max(far, Math.max(Math.abs(pos.getX()), Math.abs(pos.getZ())));
         }
-        for (int i = 0; i <= far; i++) check(placed.contains(new BlockPos(ux * i, 0, uz * i)), "no gap at " + i + ", " + name + " " + at(placed));
+        for (int i = 0; i <= far; i++) {
+            check(placed.contains(new BlockPos(ux * i, 0, uz * i)), "no gap at " + i + ", " + name + " " + at(placed));
+            if (!ground && ux != 0 && uz != 0 && i > 0)
+                check(placed.contains(new BlockPos(ux * i, 0, uz * (i - 1))), "missing connector " + i + ", " + name);
+        }
         check(far >= (off > 0 ? 4 : 6), "goes on after the turn: " + far + ", " + name + " " + at(placed));
         check(placed.size() == new java.util.HashSet<>(placed).size(), "each cell once, " + name);
     }

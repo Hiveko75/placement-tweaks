@@ -513,18 +513,26 @@ public final class ContinuousPlacement implements RowPath.Surface {
                     // A diagonal touches only at the corners, so there it needs a block in between.
                     Direction first = Direction.getNearest(line.dx * heading, 0, 0, Direction.EAST);
                     BlockPos between = before.relative(first);
-                    if (!inRange(between) || !canAttach(before, first) || !lineStep(between, first, feet, aim)) {
+                    if (!inRange(between) || !canExtendFlight(before, first) || !lineStep(between, first, feet, aim)) {
                         if (failedUse || stopped) return left;
                         continue;
                     }
                     if (--left == 0 || !pending.ready(true)) return left;
                 }
-                if (!canAttach(cell.relative(side.getOpposite()), side)) continue;
+                if (!canExtendFlight(cell.relative(side.getOpposite()), side)) continue;
             }
             if (lineStep(cell, side, feet, aim)) left--;
             else if (failedUse || stopped) return left;
         }
         return left;
+    }
+
+    private boolean canExtendFlight(BlockPos support, Direction side) {
+        if (canAttach(support, side)) return true;
+        // A side hit would turn this log. In single-player the previous step still
+        // connects the line, and place() can choose a hit that preserves the axis.
+        return !remote && target.axis() != null && target.axis() != side.getAxis()
+                && placedHere.contains(support.asLong()) && inRange(support) && matches(support, target);
     }
 
     private boolean lineStep(BlockPos cell, Direction side, Vec3 feet, Vec3 aim) {

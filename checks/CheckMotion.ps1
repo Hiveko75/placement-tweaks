@@ -27,7 +27,7 @@ $temp = Join-Path ([IO.Path]::GetTempPath()) ("placement-tweaks-check-" + [guid]
 $package = 'io/github/hiveko/placementtweaks/client/feature'
 $folder = Join-Path $temp $package
 [void][IO.Directory]::CreateDirectory($folder)
-foreach ($file in 'RowPath.java','RepeatTarget.java','SlabPreview.java','Predictions.java','PredictionSource.java','PlacementFeature.java','ContinuousPlacement.java','FastPlacement.java','InteractionGuard.java') {
+foreach ($file in 'RowPath.java','HeldLine.java','RepeatTarget.java','SlabPreview.java','Predictions.java','PredictionSource.java','PlacementFeature.java','ContinuousPlacement.java','FastPlacement.java','InteractionGuard.java') {
     Copy-Item -LiteralPath "$root/src/main/java/$package/$file" -Destination $folder
 }
 $handler = 'io/github/hiveko/placementtweaks/client/handler'

@@ -2,6 +2,20 @@
 > The text below is from before the rename. There, "Reacharound" is this mod, except where it says "original Reacharound",
 > and `-Dreacharound.trace` is now `-Dplacement-tweaks.trace`.
 
+# Flight over gaps, 26.4.1
+
+The straight-line change stopped upright logs and basalt after one block over air. A side click would have
+turned the block. In single-player, the line can now continue from a matching block placed during the same
+hold. The normal placement code chooses a hit that keeps the axis. Servers still require a usable face.
+
+On a 12-block flight at 0.35 blocks per tick, oak logs and basalt each went from one block to 13 straight
+or 17 diagonally, including the connecting blocks. Stone and slab positions stayed the same as in 6dc0f97.
+The tests also cover horizontal logs, returning to solid ground, an unrelated log, and simulated server rules.
+
+CheckMotion passed 47,724 motion, 865 block, 98,025 fast placement and 69,137 controller assertions.
+CheckHooks passed 71 Axiom menu assertions and both Leawind registration orders. These checks use the
+26.4.1 game library in isolation. Live flights and multiplayer still need testing.
+
 # Fast placement and fixes, 24 Dec 2026
 
 New since e266280. Checked outside the game only.

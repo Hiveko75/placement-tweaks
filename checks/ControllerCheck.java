@@ -211,8 +211,10 @@ public final class ControllerCheck {
         var hit = new BlockHitResult(Vec3.atCenterOf(base).relative(face, .5), face, base, false);
         var ctx = new BlockPlaceContext(rider, MAIN, rider.stack, hit);
         ContinuousPlacement.beginClick();
-        world.cells.put(ORIGIN, upper ? block.defaultBlockState().setValue(BlockStateProperties.SLAB_TYPE, SlabType.TOP)
-                : block.defaultBlockState());
+        BlockState first = block.defaultBlockState();
+        if (upper) first = first.setValue(BlockStateProperties.SLAB_TYPE, SlabType.TOP);
+        if (first.hasProperty(BlockStateProperties.AXIS)) first = first.setValue(BlockStateProperties.AXIS, face.getAxis());
+        world.cells.put(ORIGIN, first);
         ContinuousPlacement.placed(ctx, (BlockItem) rider.stack.getItem());
     }
 
@@ -471,6 +473,47 @@ public final class ControllerCheck {
         sampleCell(b, Direction.UP);
         check(tick() && clicks == 2, "refusal blocks queued hits");
         client.remote = false;
+    }
+
+    private static void logFlights() throws Exception {
+        Vec3 feet = new Vec3(.5, 1.3, .5);
+        for (boolean remote : new boolean[]{false, true}) for (Direction way : Direction.Plane.HORIZONTAL)
+            for (Direction face : new Direction[]{Direction.UP, way, way.getClockWise()}) {
+                client.remote = remote;
+                start(Blocks.OAK_LOG, face, feet, true);
+                boolean aligned = face.getAxis() == way.getAxis();
+                for (int i = 1; i <= 3; i++) {
+                    if (remote) ContinuousPlacement.acknowledge(world, clicks);
+                    move(feet.relative(way, i));
+                    check(tick(), "log flight held");
+                    if (remote && !aligned) {
+                        check(clicks == 0, "no remote log without a matching support face");
+                        continue;
+                    }
+                    BlockPos next = ORIGIN.relative(way, i);
+                    check(clicks == i && world.getBlockState(next).getValue(BlockStateProperties.AXIS) == face.getAxis(),
+                            "preserve log axis " + face + " flying " + way + " step " + i);
+                    check(lastClicked.equals(aligned ? next.relative(way.getOpposite()) : next), "log hit " + lastClicked);
+                }
+            }
+        client.remote = false;
+        // Move from a floor across one open cell and back onto a floor.
+        start(Blocks.OAK_LOG, Direction.UP, feet, true);
+        world.cells.put(ORIGIN.east().below(), Blocks.STONE.defaultBlockState());
+        world.cells.put(ORIGIN.east(3).below(), Blocks.STONE.defaultBlockState());
+        for (int i = 1; i <= 3; i++) {
+            BlockPos next = ORIGIN.east(i);
+            move(feet.relative(Direction.EAST, i));
+            check(tick() && clicks == i && world.getBlockState(next).getValue(BlockStateProperties.AXIS) == Direction.Axis.Y,
+                    "upright from ground across air and back");
+            check(lastClicked.equals(i == 2 ? next : next.below()), "prefer the floor when available");
+        }
+
+        // A pre-existing log in the way is not a step placed during this hold.
+        start(Blocks.OAK_LOG, Direction.UP, feet, true);
+        world.cells.put(ORIGIN.east(), Blocks.OAK_LOG.defaultBlockState());
+        move(feet.relative(Direction.EAST, 2));
+        check(tick() && clicks == 0, "no local axis fallback from an unrelated log");
     }
 
     private static void sideFlights() throws Exception {
@@ -1485,6 +1528,7 @@ public final class ControllerCheck {
         changeSurface();
         samplingGuards();
         sideFlights();
+        logFlights();
         returnSweep();
         hover();
         predictionWhileAiming();

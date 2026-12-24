@@ -33,7 +33,13 @@ if (!$mc.Contains('private void pick(float);') -or
     [regex]::Matches($mc, 'Method pick:\(F\)V').Count -lt 2 -or
     !$hook.Contains('@Inject(method = "pick(F)V", at = @At("RETURN"))') -or
     !$hook.Contains('ContinuousPlacement.sample((Minecraft) (Object) this)')) { throw 'Frame/tick pick hook changed' }
-if ($hook -match 'ordinal\s*=' -or $hook -notmatch 'require = 2') { throw 'Missing held retry' }
+# Fast placement observes just the first call. The row controller needs both calls.
+$press = [regex]::Match($hook, '(?s)@Inject\([^{]*?placementtweaks\$press\(').Value
+$retry = [regex]::Match($hook, '(?s)@Inject\([^{]*?placementtweaks\$newClick\(').Value
+if (!$press.Contains('startUseItem()V') -or $press -notmatch 'ordinal\s*=\s*0\b') { throw 'Missing initial press' }
+if (!$retry.Contains('startUseItem()V') -or $retry -match 'ordinal\s*=' -or $retry -notmatch 'require\s*=\s*2\b') {
+    throw 'Missing held retry'
+}
 $block = Read-Disassembly $game 'net.minecraft.world.item.BlockItem'
 if (!$block.Contains('InteractionResult place(net.minecraft.world.item.context.BlockPlaceContext);')) { throw 'BlockItem.place' }
 $world = Read-Disassembly $game 'net.minecraft.client.multiplayer.ClientLevel'
