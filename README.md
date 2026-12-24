@@ -6,7 +6,11 @@ front of you, below you or above you without aiming at its side. Hold the button
 ## Holding the button
 
 - **Full blocks and slabs** build rows, bridges, floors and walls, and stay on the surface you started on.
-  At an edge, stand still and turn the view to build along it, then line by line outwards.
+  - On the ground a hold draws straight lines. The first two blocks set the direction, and a round sweep stays straight.
+    Sweep back with the crosshair in front of the line for the next line. While you walk, the blocks follow the crosshair.
+  - In flight the line keeps the direction you started in, also diagonal, even if you turn on the way. Release the button
+    for a new direction.
+  - At an edge, stand still and turn the view to build along it, then line by line outwards.
 - **Every other block** (stairs, fences, panes, torches, carpets) is placed as soon as the crosshair reaches a new spot. It
   never goes on the side of a block from the same hold, except when you walk backwards, fly back or jump up. On one spot you
   get one block: for a second candle or layer of snow, click again.

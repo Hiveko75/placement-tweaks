@@ -809,6 +809,182 @@ public final class FastCheck {
         }
     }
 
+    private static final double EYE = 1.62;
+
+    private static void meadow(Item item, double range, boolean flying) throws Exception {
+        reset(item, null);
+        edges = true;
+        reach = range;
+        rider.abilities.flying = flying;
+        for (int x = -9; x <= 9; x++) for (int z = -9; z <= 9; z++) world.cells.put(new BlockPos(x, -1, z), Blocks.STONE.defaultBlockState());
+        stand(.5, 0, .5);
+    }
+
+    /** Turn the view only: the crosshair draws a circle on the ground, at this distance from the feet. */
+    private static void turn(double degrees, double distance) {
+        double a = Math.toRadians(degrees);
+        look(.5 + Math.sin(a) * distance, 0, .5 + Math.cos(a) * distance);
+    }
+
+    /** All blocks in one line across the view, without a gap. Returns how many. */
+    private static int straight(int z, String name) {
+        int min = 99, max = -99;
+        for (BlockPos pos : placed) {
+            check(pos.getZ() == z && pos.getY() == 0, "one straight line, " + name + " " + at(placed));
+            min = Math.min(min, pos.getX());
+            max = Math.max(max, pos.getX());
+        }
+        check(placed.size() == max - min + 1, "no gap, " + name + " " + at(placed));
+        return placed.size();
+    }
+
+    private static void lines() throws Exception {
+        for (Block block : new Block[]{Blocks.STONE, Blocks.OAK_LOG, Blocks.STONE_SLAB}) for (double range : new double[]{4.5, 5})
+            for (boolean flying : new boolean[]{false, true}) for (int ticks : new int[]{6, 15, 40}) for (int side : new int[]{1, -1}) {
+                String name = block + ", reach " + range + ", " + ticks + " ticks, side " + side + (flying ? ", flying" : "");
+                for (double far : new double[]{2, 3, 4}) {
+                    // A round sweep from the middle to the side
+                    meadow(block.asItem(), range, flying);
+                    int z = (int) Math.floor(.5 + far);
+                    turn(0, far);
+                    press();
+                    tick(0, t -> {});
+                    run(ticks + 3, t -> turn(side * 75 * Math.min(1, t / ticks), far));
+                    int length = straight(z, name + ", " + far + " away");
+                    check(length >= (far < 3 || far > 3 && range < 5 ? 3 : 4), "long enough: " + length + ", " + name + ", " + far + " away");
+                }
+
+                // From one side to the other, round, then back with the crosshair in front of the line: the next line
+                meadow(block.asItem(), range, flying);
+                turn(side * -50, 4);
+                press();
+                tick(0, t -> {});
+                int z = placed.get(0).getZ();
+                run(ticks + 3, t -> turn(side * (-50 + 100 * Math.min(1, t / ticks)), 4 + .3 * Math.sin(t)));
+                int first = straight(z, name + ", side to side");
+                check(first >= 6, "side to side: " + first + ", " + name);
+                run(6, t -> turn(side * 50, 4 - 1.2 * Math.min(1, t / 4)));
+                run(ticks + 3, t -> turn(side * (50 - 100 * Math.min(1, t / ticks)), 2.8));
+                int second = 0;
+                for (BlockPos pos : placed) {
+                    check(pos.getZ() == z || pos.getZ() == z - 1, "the next line is right in front, " + name + " " + at(placed));
+                    if (pos.getZ() == z - 1) second++;
+                }
+                check(second >= 4, "a next line: " + second + ", " + name + " " + at(placed));
+                check(placed.size() == new java.util.HashSet<>(placed).size(), "each cell once, " + name);
+            }
+
+        // Away from the player and round: straight ahead only
+        for (int ticks : new int[]{10, 30}) {
+            meadow(Items.STONE, 5, false);
+            turn(0, 1.5);
+            press();
+            tick(0, t -> {});
+            run(ticks, t -> turn(0, 1.5 + 2.5 * Math.min(1, t / ticks)));
+            int ahead = placed.size();
+            check(ahead >= 3, "ahead " + at(placed));
+            run(ticks * 2, t -> turn(100 * Math.min(1, t / ticks), 4));
+            for (BlockPos pos : placed) check(pos.getX() == 0, "straight ahead " + at(placed));
+            check(placed.size() == ahead, "turning away adds nothing " + at(placed));
+        }
+
+        // A full turn: still one line
+        meadow(Items.STONE, 5, false);
+        turn(0, 3);
+        press();
+        tick(0, t -> {});
+        run(60, t -> turn(180 * Math.min(1, t / 55), 3));
+        check(straight(3, "turning round") >= 4, "half a turn " + at(placed));
+
+        // An unsteady hand on the way does not start a second line
+        meadow(Items.STONE, 5, false);
+        turn(-35, 4);
+        press();
+        tick(0, t -> {});
+        run(60, t -> turn(-35 + 80 * Math.min(1, t / 55) + 7 * Math.sin(t * 1.5), 4));
+        straight(placed.get(0).getZ(), "unsteady");
+        // Neither do short moves back while the crosshair is already in front of the line
+        meadow(Items.STONE, 5, false);
+        turn(-20, 3.9);
+        press();
+        tick(0, t -> {});
+        run(70, t -> turn(-20 + 50 * Math.min(1, t / 60) + 9 * Math.sin(t * .8), 3.9 - .9 * Math.clamp((t - 25) / 10, 0, 1)));
+        straight(4, "short moves back");
+
+        // Holes and blocks in the way are left out, the line goes on behind them
+        meadow(Items.STONE, 5, false);
+        world.cells.remove(new BlockPos(1, -1, 4));
+        world.cells.put(new BlockPos(2, 0, 4), Blocks.STONE_SLAB.defaultBlockState());
+        turn(-30, 4.3);
+        press();
+        tick(0, t -> {});
+        run(40, t -> look(-1.5 + 5 * Math.min(1, t / 30), 0, 4.4));
+        for (BlockPos pos : placed) check(pos.getZ() == 4 && pos.getY() == 0 && pos.getX() != 1 && pos.getX() != 2, "around the hole " + at(placed));
+        check(placed.contains(new BlockPos(3, 0, 4)), "behind the hole " + at(placed));
+
+        // In flight: the first blocks set one of eight directions, and a turn on the way does not bend the line
+        for (Block block : new Block[]{Blocks.STONE, Blocks.STONE_SLAB}) for (boolean ground : new boolean[]{true, false})
+            for (double speed : new double[]{.12, .35, .9}) for (int way = 0; way < 360; way += 45)
+                for (double off : new double[]{0, 15}) for (int turned : new int[]{0, 40, 90, 180}) flight(block, ground, speed, way + off, off, turned);
+
+        // Walking: the blocks follow the crosshair, as before
+        meadow(Items.STONE, 5, false);
+        look(.5, 0, 3.5);
+        press();
+        tick(0, t -> {});
+        for (int i = 0; i < 20; i++) {
+            double x = i * .12;
+            tick(i, t -> { stand(.5 + x, 0, .5); look(.5 + x * 1.6, 0, 3.5 - x); });
+        }
+        check(placed.stream().map(BlockPos::getZ).distinct().count() >= 2, "free while walking " + at(placed));
+    }
+
+    /** Fly over the ground with the crosshair ahead on it, or over nothing with the view into the distance. */
+    private static void flight(Block block, boolean ground, double speed, double way, double off, int turned) throws Exception {
+        String name = block + (ground ? ", ground" : ", air") + ", speed " + speed + ", way " + way + ", turned " + turned;
+        reset(block.asItem(), null);
+        edges = true;
+        rider.abilities.flying = true;
+        if (ground) for (int x = -40; x <= 40; x++) for (int z = -40; z <= 40; z++) world.cells.put(new BlockPos(x, -1, z), Blocks.STONE.defaultBlockState());
+        else world.cells.put(new BlockPos(0, -1, 0), Blocks.STONE.defaultBlockState());
+        double a = Math.toRadians(way), dx = Math.sin(a), dz = Math.cos(a);
+        double back = ground ? 2.5 : 0;
+        stand(.5 - dx * back, 1.3, .5 - dz * back);
+        look(.5, 0, .5);
+        press();
+        tick(0, t -> {});
+        check(placed.size() == 1, "first, " + name);
+        int ticks = (int) Math.ceil(12 / speed);
+        double px = .5 - dx * back, pz = .5 - dz * back, heading = way;
+        for (int i = 0; i < ticks; i++) {
+            // Half way the player turns, for a moment flies a little that way, and turns back
+            double turn = i > ticks * .5 && i < ticks * .65 ? turned : 0;
+            double moveTo = Math.toRadians(way + turn * .3), sx = px, sz = pz;
+            rider.velocity = new Vec3(Math.sin(moveTo) * speed, 0, Math.cos(moveTo) * speed);
+            tick(i, t -> {
+                double f = t % 1 == 0 ? 1 : t % 1;
+                stand(sx + rider.velocity.x * f, 1.3, sz + rider.velocity.z * f);
+                double v = Math.toRadians(way + turn);
+                look(rider.getX() + Math.sin(v) * 2.5, ground ? 0 : 2.9, rider.getZ() + Math.cos(v) * 2.5);
+            });
+            px += rider.velocity.x;
+            pz += rider.velocity.z;
+        }
+        int ux = Math.abs(dx) >= Math.abs(dz) * .4142 ? (int) Math.signum(dx) : 0, uz = Math.abs(dz) >= Math.abs(dx) * .4142 ? (int) Math.signum(dz) : 0;
+        int far = 0;
+        for (BlockPos pos : placed) {
+            check(pos.getY() == 0, "one height, " + name + " " + at(placed));
+            boolean on = pos.getX() * uz == pos.getZ() * ux;
+            // In the air a diagonal has a block in between, always on the same side
+            boolean between = !ground && ux != 0 && uz != 0 && (pos.getX() - ux) * uz == pos.getZ() * ux;
+            check(on || between, "one direction, " + name + " " + at(placed));
+            if (on) far = Math.max(far, Math.max(Math.abs(pos.getX()), Math.abs(pos.getZ())));
+        }
+        for (int i = 0; i <= far; i++) check(placed.contains(new BlockPos(ux * i, 0, uz * i)), "no gap at " + i + ", " + name + " " + at(placed));
+        check(far >= (off > 0 ? 4 : 6), "goes on after the turn: " + far + ", " + name + " " + at(placed));
+        check(placed.size() == new java.util.HashSet<>(placed).size(), "each cell once, " + name);
+    }
+
     private static void items() throws Exception {
         Item[] each = {Items.IRON_SHOVEL, Items.FLINT_AND_STEEL, Items.ARMOR_STAND, Items.ITEM_FRAME, Items.PIG_SPAWN_EGG};
         String[] names = {"fastTools", "fastTools", "fastArmorStands", "fastItemFrames", "fastSpawnEggs"};
@@ -987,6 +1163,7 @@ public final class FastCheck {
         reactions();
         walls();
         ledges();
+        lines();
         door();
         realDoors();
         twoPart();

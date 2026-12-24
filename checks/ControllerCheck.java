@@ -330,6 +330,8 @@ public final class ControllerCheck {
 
     private static void corners() throws Exception {
         for (Direction face : Direction.values()) for (boolean flight : new boolean[]{false, true}) {
+            // On the ground a hold draws straight lines (FastCheck.lines).
+            if (face == Direction.UP) continue;
             Direction tangent = face.getAxis() == Direction.Axis.X ? Direction.NORTH : Direction.EAST;
             Direction turn = face.getAxis().isVertical() ? Direction.SOUTH : Direction.UP;
             Vec3 feet = START.relative(face, 2);
@@ -486,9 +488,9 @@ public final class ControllerCheck {
                 }
                 BlockPos end = ORIGIN.relative(side, 4);
                 sampleCell(end.relative(side.getClockWise()), side);
-                check(tick() && clicks == 5, "sweep at new face after free flight " + side);
+                check(tick() && clicks == 4, "a face beside the crosshair does not bend a flown row " + side);
                 move(feet.relative(side, 5));
-                check(tick() && clicks == 5, "sweep locks depth after free flight");
+                check(tick() && clicks == 5 && world.getBlockState(ORIGIN.relative(side, 5)).is(block), "the flown row goes on " + side);
             }
     }
 
@@ -553,8 +555,9 @@ public final class ControllerCheck {
             move(feet.add(0, 0, -1));
             check(tick() && clicks == 1, "no deferred movement after " + hit);
             move(feet.add(0, 0, -2));
-            check(tick() && order.equals(java.util.List.of(ORIGIN.east(), ORIGIN.east().north())),
-                    "resume after a new block flown on miss");
+            check(tick() && order.equals(java.util.List.of(ORIGIN.east())), "flying across does not bend the line " + order);
+            move(feet.add(1, 0, -2));
+            check(tick() && order.equals(java.util.List.of(ORIGIN.east(), ORIGIN.east(2))), "flying along it goes on " + order);
         }
     }
 
@@ -583,11 +586,11 @@ public final class ControllerCheck {
         sampleCell(a, Direction.UP);
         sampleCell(b, Direction.UP);
         check(tick() && clicks == 2, "server window full");
-        move(feet.add(0, 0, -1));
+        move(feet);
         point(a, Direction.SOUTH);
         check(tick() && clicks == 2, "unconfirmed sweep cannot start another row");
         ContinuousPlacement.acknowledge(world, clicks);
-        move(feet.add(0, 0, -1));
+        move(feet);
         check(tick() && clicks == 2, "no delayed prediction after acknowledgement");
         sampleCell(ORIGIN.west(), Direction.UP);
         check(tick() && clicks == 3 && order.getLast().equals(ORIGIN.west()), "cross confirmed blocks on server");
@@ -1245,12 +1248,14 @@ public final class ControllerCheck {
         for (boolean fly : new boolean[]{true, false})
         for (String reason : new String[]{"none", "release", "shift", "attack", "skip", "mob", "miss",
                 "own", "slot", "changed", "filled", "obstructed", "refused", "expired", "disabled"}) {
-            Vec3 feet = START.add(0, 1, 0);
-            start(Blocks.STONE, Direction.UP, feet, fly);
-            sampleCell(a, Direction.UP);
-            sampleCell(b, Direction.UP);
-            sampleCell(queued, Direction.UP);
-            sampleCell(goal, Direction.UP);
+            // On a ceiling, where the path is free
+            Direction face = Direction.DOWN;
+            Vec3 feet = START.add(0, -3.5, 0);
+            start(Blocks.STONE, face, feet, fly);
+            sampleCell(a, face);
+            sampleCell(b, face);
+            sampleCell(queued, face);
+            sampleCell(goal, face);
             check(tick() && order.equals(java.util.List.of(a, b)), "initial window on " + reason);
             var config = io.github.hiveko.placementtweaks.PlacementTweaks.getInstance().config;
             switch (reason) {
@@ -1273,20 +1278,20 @@ public final class ControllerCheck {
                 case "miss" -> { move(feet); tick(); }
                 case "own" -> point(a, Direction.NORTH);
                 case "slot" -> { rider.bag.setSelectedSlot(1); tick(); rider.bag.setSelectedSlot(0); }
-                case "changed" -> world.cells.put(queued.below(), Blocks.STONE.defaultBlockState());
+                case "changed" -> world.cells.put(queued.above(), Blocks.STONE.defaultBlockState());
                 case "filled" -> world.cells.put(queued, Blocks.GLASS.defaultBlockState());
                 case "obstructed" -> world.obstructed = queued;
                 case "refused" -> world.cells.remove(a);
                 case "expired" -> {
                     for (int i = 0; i < 18; i++) {
-                        sampleCell(goal, Direction.UP);
+                        sampleCell(goal, face);
                         check(tick() && clicks == 2, "server stalled");
                     }
                 }
                 case "disabled" -> { config.continuousPlacement = false; tick(); config.continuousPlacement = true; }
             }
             ContinuousPlacement.acknowledge(world, 2);
-            sampleCell(goal, Direction.UP);
+            sampleCell(goal, face);
             tick();
             check(order.contains(queued) == reason.equals("none"), "delayed hit guard " + reason);
             if (reason.equals("none")) check(order.equals(java.util.List.of(a,b,queued,goal)), "resume in order");
@@ -1299,21 +1304,28 @@ public final class ControllerCheck {
     private static void latencyProbe() throws Exception {
         int scenarios = 0;
         // Delay 0 uses the integrated path. -1 batches cumulative replies at uneven intervals.
+        // Free paths on a ceiling. On the ground a hold draws straight lines, there one to each side.
+        for (Direction face : new Direction[]{Direction.DOWN, Direction.UP})
         for (Block block : new Block[]{Blocks.STONE, Blocks.STONE_SLAB})
         for (boolean flying : new boolean[]{false, true})
         for (boolean settled : new boolean[]{false, true})
         for (boolean stair : new boolean[]{true, false})
         for (int pace : new int[]{0, 1, 2}) for (int delay : new int[]{0, 1, 2, 3, 4, 6, 8, -1}) {
             client.remote = delay != 0;
-            Vec3 feet = flying ? new Vec3(2.5, 1.75, 2.5) : new Vec3(1.75, 1, 3.25);
-            start(block, Direction.UP, feet, flying);
+            Vec3 feet = face == Direction.DOWN ? new Vec3(2.5, -2.5, 2.5)
+                    : flying ? new Vec3(2.5, 1.75, 2.5) : new Vec3(1.75, 1, 3.25);
+            start(block, face, feet, flying, false, block == Blocks.STONE_SLAB && face == Direction.DOWN);
             world.checkBody = true;
             if (settled && client.remote) ContinuousPlacement.acknowledge(world, 0);
-            if (!flying) world.cells.put(new BlockPos(1, 0, 3), Blocks.STONE.defaultBlockState());
+            if (!flying && face == Direction.UP) world.cells.put(new BlockPos(1, 0, 3), Blocks.STONE.defaultBlockState());
             for (int x = 0; x <= 4; x++) for (int z = 0; z <= 4; z++)
-                world.cells.put(new BlockPos(x, -1, z), Blocks.GLASS.defaultBlockState());
+                world.cells.put(new BlockPos(x, -face.getStepY(), z), Blocks.GLASS.defaultBlockState());
             var route = new java.util.ArrayList<BlockPos>();
             for (int i = 1; i <= 4; i++) {
+                if (face == Direction.UP) {
+                    route.add(stair ? new BlockPos(i, 0, 0) : new BlockPos(0, 0, i));
+                    continue;
+                }
                 if (stair) route.add(new BlockPos(i, 0, i - 1));
                 route.add(new BlockPos(i, 0, i));
             }
@@ -1327,7 +1339,7 @@ public final class ControllerCheck {
                 }
                 for (int f = 0; f < Math.max(1, pace); f++) {
                     int idx = Math.min(route.size() - 1, pace == 0 ? (t - 1) / 2 : (t - 1) * pace + f);
-                    sampleCell(route.get(idx), Direction.UP);
+                    sampleCell(route.get(idx), face);
                 }
                 int before = clicks;
                 check(tick(), "row stopped");
@@ -1340,10 +1352,10 @@ public final class ControllerCheck {
             }
             check(maxBatch <= 3 && outstanding <= (flying ? 6 : 3), "budget exceeded");
             check(world.collisions == 0 && clicks == order.size(), "unexpected collision");
-            check(order.equals(route), "path mismatch " + block + " flying=" + flying + " settled=" + settled
+            check(order.equals(route), "path mismatch " + face + " " + block + " flying=" + flying + " settled=" + settled
                     + " stair=" + stair + " pace=" + pace + " delay=" + delay + " got " + order);
             if (block == Blocks.STONE_SLAB) for (BlockPos pos : route)
-                check(world.getBlockState(pos).getValue(BlockStateProperties.SLAB_TYPE) == SlabType.BOTTOM, "slab half");
+                check(world.getBlockState(pos).getValue(BlockStateProperties.SLAB_TYPE) == world.getBlockState(ORIGIN).getValue(BlockStateProperties.SLAB_TYPE), "slab half");
             scenarios++;
         }
         System.out.println("PASS " + scenarios + " sweep scenarios");
@@ -1427,7 +1439,7 @@ public final class ControllerCheck {
             client.hitResult = new BlockHitResult(Vec3.atCenterOf(base), face, base, false);
             check(tick() && clicks == 1 && world.getBlockState(ORIGIN.east()).is(Blocks.STONE), "sweep into place");
             move(feet.relative(face, 1));
-            check(tick() && clicks == 1, "no extra layer after sweeping " + face);
+            check(tick() && clicks == 1, "no extra layer after sweeping " + face + " " + order + " " + clicks);
             move(feet.relative(face, 1).relative(Direction.EAST, 1));
             check(tick() && clicks == 2 && world.getBlockState(ORIGIN.east(2)).is(Blocks.STONE), "follow plane");
         }

@@ -22,7 +22,7 @@ New since e266280. Checked outside the game only.
 `checks/FastCheck.java` uses the game's shapes and rays with five frames per tick: nine kinds of blocks swept at three speeds,
 swept away, held still, bridged backwards and stacked while jumping, eight blocks that react, the door case, every item group
 switched on and off, both hands, a changed slot, a refilled hand, sand over air, and the mod switched off. Doors, pairs of doors
-and trapdoors really open in it, also with Axiom's Fast Place rebuilt from reading 6.2.1. It passes 22,762 assertions, and the
+and trapdoors really open in it, also with Axiom's Fast Place rebuilt from reading 6.2.1. It passes 55,617 assertions, and the
 older checks pass as before (47,724 motion, 865 block, 36,654 controller). All mixins were applied to the
 classes of 26.4.1 in memory, and each hook is where it should be. The same was done together with
 the hooks of Axiom 6.2.1 and of Convenience Tweaks' double doors, in both load orders. Accurate Block Placement and Leawind were
@@ -212,6 +212,10 @@ The v3 test that switched from a floor to an unbacked wall within a hold failed 
 46. Stand still at the edge of a cliff, start at the left end and hold: sweep along the edge, then outwards and back, two or
     three lines. Nothing may go on top of the new blocks. Then walk off the edge with the button held: only a bridge under
     the feet. Repeat while hovering, and with a row started from below at the edge of a roof.
+47. Stand on the ground, place two blocks of a line and sweep in a wide circle: one straight line, to both sides. Sweep back
+    with the crosshair in front of it: the next line directly beside the first. Repeat with a quick and an unsteady hand.
+48. Fly low with the crosshair on the ground, straight and diagonal, and turn for a moment: the line keeps its direction. Fly
+    on over a cliff, and repeat high in the air. A diagonal has a block at every corner only where there is no ground.
 
 A sweep interrupted by the player's body can still pause. Directional blocks may require a matching face. The existing multi-version workflow does not select this local test branch.
 

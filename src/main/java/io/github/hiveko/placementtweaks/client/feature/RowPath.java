@@ -161,6 +161,15 @@ final class RowPath {
 
     boolean matchesFace(Direction face) { return plane == face; }
 
+    /** A block of a line that follows the view: for everything after the line, the row counts as swept. */
+    void swept(BlockPos next, Vec3 feet, Vec3 aim) {
+        advance(next, feet, aim, true);
+        swept = true;
+    }
+
+    /** The view at the last block. */
+    Vec3 look() { return look; }
+
     boolean turned(Vec3 aim) { return look.distanceToSqr(aim) > 1.0e-6; }
 
     void holdFlight(Vec3 feet) {
@@ -371,6 +380,13 @@ final class RowPath {
             if (!world.inRange(cell) || !world.supported(cell, face)) return false;
         }
         return true;
+    }
+
+    /** The way flown since the last block, if it was sideways and enough for the next one. Null on a swept wall. */
+    Vec3 flownSideways(Vec3 feet, boolean slab) {
+        if (swept && plane != Direction.UP) return null;
+        Direction dir = movement(feet, true, slab);
+        return dir == null || dir.getAxis().isVertical() ? null : feet.subtract(anchor).with(Direction.Axis.Y, 0);
     }
 
     void flight(Surface world, Vec3 feet, Vec3 aim, boolean slab) {

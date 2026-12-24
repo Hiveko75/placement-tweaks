@@ -57,6 +57,9 @@ public final class ContinuousPlacement implements RowPath.Surface {
     private Direction ledge;
     private BlockPos ledgeGoal;
     private Vec3 lastFeet;
+    // On the ground: may become a line with the second block, and the line itself.
+    private boolean lineOpen;
+    private HeldLine line;
     private BlockPos approach;
     // Current picks expire each tick. Only a full server window can defer a
     // supported sweep hit. Never store an interaction or a mutable position.
@@ -84,6 +87,7 @@ public final class ContinuousPlacement implements RowPath.Surface {
         Direction surface = ctx.getClickedFace();
         if (ctx.replacingClickedOnBlock() && supported(row.last, Direction.UP)) surface = Direction.UP;
         row.startSurface(surface);
+        lineOpen = surface == Direction.UP;
         if (surface.getAxis().isHorizontal() && !ctx.replacingClickedOnBlock())
             startHorizontal(row.last.relative(surface.getOpposite()));
         tick = player.tickCount;
@@ -148,6 +152,7 @@ public final class ContinuousPlacement implements RowPath.Surface {
             active.ledge = target.dir();
         } else {
             active.approach = null;
+            active.lineOpen = false;
             // Keep the first vertical reacharound under the same held-use guard.
             // A vanilla retry here could hit the front of the just-placed block.
             active.verticalEdge = target.dir();
@@ -284,7 +289,9 @@ public final class ContinuousPlacement implements RowPath.Surface {
             return;
         }
         Vec3 feet = player.position();
-        boolean still = lastFeet != null && feet.distanceToSqr(lastFeet) < 4.0e-4;
+        Vec3 flown = lastFeet == null ? Vec3.ZERO : feet.subtract(lastFeet).with(Direction.Axis.Y, 0);
+        boolean settled = lastFeet != null;
+        boolean still = lastFeet == null || feet.distanceToSqr(lastFeet) < 4.0e-4;
         lastFeet = feet;
         boolean flying = player.getAbilities().flying;
         boolean shift = player.isShiftKeyDown();
@@ -331,7 +338,7 @@ public final class ContinuousPlacement implements RowPath.Surface {
             if (ahead != null || row.bridging()) {
                 if (waitingForReply) return;
                 if (ahead == null) {
-                    if (still && player.onGround()) alongLedge(mc, ray, feet, aim, false);
+                    if (settled && still && player.onGround()) alongLedge(mc, ray, feet, aim, false);
                 } else if (feet.y >= row.last.getY() + 0.45 && feet.y <= row.last.getY() + 2.3) {
                     BlockPos before = row.last;
                     row.walk(this, feet, aim, ahead);
@@ -339,6 +346,18 @@ public final class ContinuousPlacement implements RowPath.Surface {
                 }
                 return;
             }
+        }
+        // On foot a line is drawn standing still. While walking the blocks follow the crosshair.
+        if (lineOpen && !flying && (!still || !player.onGround())) lineOpen = false;
+        if (line != null && flying && !still && placedHere.size() == 1) {
+            // Only the second block makes it a line.
+            line = null;
+            lineOpen = true;
+        }
+        if (line != null && !flying && (!line.byView || line.leftBehind(feet))) line = null;
+        if (line != null) {
+            if (!waitingForReply && (flying || player.onGround())) drawLine(mc, ray, feet, aim, flying);
+            return;
         }
         if (waitingForReply) {
             defer(mc);
@@ -357,7 +376,7 @@ public final class ContinuousPlacement implements RowPath.Surface {
             return;
         }
 
-        if (still && (flying || player.onGround()) && alongLedge(mc, ray, feet, aim, flying)) return;
+        if (settled && still && (flying || player.onGround()) && alongLedge(mc, ray, feet, aim, flying)) return;
 
         // A genuine footstep off the edge takes priority over old surface hits.
         if (!flying && !player.onGround() && verticalEdge == null && row.canStartEdge()
@@ -394,6 +413,10 @@ public final class ContinuousPlacement implements RowPath.Surface {
             Pick pick = picks.removeFirst();
             BlockPos base = pick.hit.getBlockPos();
             if (!inRange(base) || level.getBlockState(base) != pick.support) continue;
+            if (startLine(pick.hit, feet, pick.aim, flying ? flown : Vec3.ZERO)) {
+                drawLine(mc, ray, feet, aim, flying);
+                return;
+            }
             left -= sweepHit(pick.hit, feet, pick.aim, flying, left);
         }
         if (failedUse || stopped) return;
@@ -405,6 +428,10 @@ public final class ContinuousPlacement implements RowPath.Surface {
         // it twice or reinterpret its support after an earlier placement.
         if (mc.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK
                 && (live == null || !live.sameFace(hit))) {
+            if (startLine(hit, feet, aim, flying ? flown : Vec3.ZERO)) {
+                drawLine(mc, ray, feet, aim, flying);
+                return;
+            }
             left -= sweepHit(hit, feet, aim, flying, left);
         } else if (verticalEdge != null && mc.hitResult.getType() == HitResult.Type.MISS) {
             var edge = PlacementFeature.edge(player, hand, ray, verticalEdge);
@@ -416,8 +443,95 @@ public final class ContinuousPlacement implements RowPath.Surface {
 
     private void flight(Vec3 feet, Vec3 aim) {
         BlockPos before = row.last;
+        Vec3 way = row.flownSideways(feet, target.half() != null);
+        if (way != null) {
+            // The way flown so far sets the direction for the rest of the hold.
+            line = HeldLine.flight(before, way, feet.subtract(way), false);
+            ledge = null;
+            lineOpen = false;
+            fillLine(feet, aim, true, lineTo(Minecraft.getInstance(), null, feet, aim, true, RowPath.LIMIT));
+            return;
+        }
         row.flight(this, feet, aim, target.half() != null);
         if (!row.last.equals(before)) ledge = null;
+    }
+
+    /** The free cell a click on this hit would fill, if it lies on the ground at the height of the row. */
+    private BlockPos groundCell(HitResult result) {
+        if (!(result instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK || ignoreHit(hit)
+                || hit.getDirection() != Direction.UP && !level.getBlockState(hit.getBlockPos()).canBeReplaced()) return null;
+        BlockPos cell = new BlockPlaceContext(player, hand, player.getItemInHand(hand), hit).getClickedPos().immutable();
+        return cell.getY() == row.last.getY() && inRange(cell) && replaceable(cell) && supported(cell, Direction.UP) ? cell : null;
+    }
+
+    private boolean startLine(BlockHitResult hit, Vec3 feet, Vec3 aim, Vec3 flown) {
+        if (!lineOpen) return false;
+        BlockPos cell = groundCell(hit);
+        if (cell == null || cell.equals(row.last)) return false;
+        lineOpen = false;
+        double same = flown.x * (cell.getX() - row.last.getX()) + flown.z * (cell.getZ() - row.last.getZ());
+        line = flown.length() > 0.05 && same > 0 ? HeldLine.flight(row.last, flown, feet, true)
+                : HeldLine.sweep(row.last, cell, player.getEyePosition(), row.look(), aim, feet);
+        line.reachTo(cell);
+        return true;
+    }
+
+    private void drawLine(Minecraft mc, PlacementRay ray, Vec3 feet, Vec3 aim, boolean flying) {
+        if (mc.hitResult.getType() == HitResult.Type.ENTITY) return;
+        // A quick sweep: what the crosshair met between two ticks counts as well.
+        while (!picks.isEmpty()) {
+            Pick pick = picks.removeFirst();
+            line.update(player.getEyePosition(), pick.aim, feet, flying, pick.hit.getBlockPos(), null, false, this::inRange);
+        }
+        int left = fillLine(feet, aim, flying, RowPath.LIMIT);
+        if (failedUse || stopped) return;
+        fillLine(feet, aim, flying, lineTo(mc, ray, feet, aim, flying, left));
+    }
+
+    private int lineTo(Minecraft mc, PlacementRay ray, Vec3 feet, Vec3 aim, boolean flying, int left) {
+        line.update(ray == null ? player.getEyePosition() : ray.start(), aim, feet, flying,
+                mc.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK ? hit.getBlockPos() : null,
+                groundCell(mc.hitResult),
+                left > 0 && pending.ready(flying), this::inRange);
+        return left;
+    }
+
+    /** Places what is missing in the line. A cell that is hidden or occupied by a mob is left out for now. */
+    private int fillLine(Vec3 feet, Vec3 aim, boolean flying, int left) {
+        for (int i = 0; i < line.length() && left > 0 && pending.ready(flying); i++) {
+            BlockPos cell = line.ordered(i);
+            if (placedHere.contains(cell.asLong()) || !inRange(cell) || !replaceable(cell)) continue;
+            Direction side = Direction.UP;
+            if (!canAttach(cell.below(), Direction.UP)) {
+                // Over a gap a line goes on only in flight, from block to block.
+                if (!flying || !replaceable(cell.below())) continue;
+                int heading = line.heading();
+                BlockPos before = cell.offset(-line.dx * heading, 0, -line.dz * heading);
+                side = line.dz == 0 ? Direction.getNearest(line.dx * heading, 0, 0, Direction.EAST)
+                        : Direction.getNearest(0, 0, line.dz * heading, Direction.SOUTH);
+                if (line.diagonal() && !replaceable(before) && replaceable(cell.relative(side.getOpposite()))) {
+                    // A diagonal touches only at the corners, so there it needs a block in between.
+                    Direction first = Direction.getNearest(line.dx * heading, 0, 0, Direction.EAST);
+                    BlockPos between = before.relative(first);
+                    if (!inRange(between) || !canAttach(before, first) || !lineStep(between, first, feet, aim)) {
+                        if (failedUse || stopped) return left;
+                        continue;
+                    }
+                    if (--left == 0 || !pending.ready(true)) return left;
+                }
+                if (!canAttach(cell.relative(side.getOpposite()), side)) continue;
+            }
+            if (lineStep(cell, side, feet, aim)) left--;
+            else if (failedUse || stopped) return left;
+        }
+        return left;
+    }
+
+    private boolean lineStep(BlockPos cell, Direction side, Vec3 feet, Vec3 aim) {
+        if (!step(cell, side)) return false;
+        if (line.byView) row.swept(cell, feet, aim);
+        else row.advance(cell, feet, aim, true);
+        return true;
     }
 
     /**
