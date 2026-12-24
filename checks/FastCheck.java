@@ -1,0 +1,620 @@
+package io.github.hiveko.placementtweaks.client.feature;
+
+import io.github.hiveko.placementtweaks.PlacementTweaks;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.TreeSet;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Options;
+import net.minecraft.client.gui.Gui;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.multiplayer.MultiPlayerGameMode;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
+import net.minecraft.core.component.DataComponentMap;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.component.PatchedDataComponentMap;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Abilities;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.BucketItem;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.SwingAnimation;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.border.WorldBorder;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
+
+/**
+ * Fast placement in a disposable JVM: the game's own shapes and rays, five frames per tick, and the game's order of pick,
+ * click and held repeat written out in {@link #tick}. No window, save, packets or mixins.
+ */
+public final class FastCheck {
+    private static final InteractionHand MAIN = InteractionHand.MAIN_HAND;
+    private static final int FRAMES = 5;
+    private static int checks;
+    private static Client client;
+    private static Rider rider;
+    private static World world;
+    private static int delay, presses, entityClicks, airUses;
+    private static final List<BlockPos> placed = new ArrayList<>(), opened = new ArrayList<>(), used = new ArrayList<>();
+    private static boolean mob;
+
+    private static <T> T blank(Class<T> type) throws Exception {
+        Class<?> unsafe = Class.forName("sun.misc.Unsafe");
+        var field = unsafe.getDeclaredField("theUnsafe");
+        field.setAccessible(true);
+        return type.cast(unsafe.getMethod("allocateInstance", Class.class).invoke(field.get(null), type));
+    }
+
+    private static void set(Class<?> owner, Object instance, String name, Object value) throws Exception {
+        var field = owner.getDeclaredField(name);
+        field.setAccessible(true);
+        field.set(instance, value);
+    }
+
+    private static void check(boolean ok, String what) {
+        if (!ok) throw new AssertionError(what + " | placed " + placed + " opened " + opened + " used " + used);
+        checks++;
+    }
+
+    static final class Client extends Minecraft {
+        Client() { super(null); }
+        public boolean isWindowActive() { return true; }
+        public boolean isPaused() { return false; }
+        public boolean isLocalServer() { return true; }
+        public Entity getCameraEntity() { return player; }
+    }
+
+    static final class World extends ClientLevel implements PredictionSource {
+        World() { super(null, null, null, null, 0, 0, null, 0); }
+        HashMap<BlockPos, BlockState> cells;
+        WorldBorder border;
+        public int placementtweaks$currentSequence() { return 0; }
+        public boolean isOutsideBuildHeight(BlockPos pos) { return false; }
+        public WorldBorder getWorldBorder() { return border; }
+        public boolean isLoaded(BlockPos pos) { return true; }
+        public BlockState getBlockState(BlockPos pos) { return cells.getOrDefault(pos, Blocks.AIR.defaultBlockState()); }
+        public FluidState getFluidState(BlockPos pos) { return getBlockState(pos).getFluidState(); }
+        public boolean isUnobstructed(BlockState state, BlockPos pos, CollisionContext ctx) {
+            Vec3 feet = rider.position();
+            var body = new AABB(feet.x - .3, feet.y, feet.z - .3, feet.x + .3, feet.y + 1.8, feet.z + .3);
+            for (AABB box : state.getCollisionShape(this, pos, CollisionContext.empty()).toAabbs())
+                if (body.intersects(box.move(pos))) return false;
+            return true;
+        }
+    }
+
+    static final class Rider extends LocalPlayer {
+        Rider() { super(null, null, null, null, null, null, false, null, null); }
+        boolean sneak, using;
+        Inventory bag;
+        ItemStack main, off;
+        Abilities abilities;
+        public Inventory getInventory() { return bag; }
+        public Abilities getAbilities() { return abilities; }
+        public net.minecraft.world.entity.Pose getPose() { return net.minecraft.world.entity.Pose.STANDING; }
+        public Level level() { return world; }
+        public boolean isShiftKeyDown() { return sneak; }
+        public boolean isUsingItem() { return using; }
+        public boolean isHandsBusy() { return false; }
+        public boolean isAlive() { return true; }
+        public boolean isSpectator() { return false; }
+        public boolean isCreative() { return true; }
+        public boolean hasInfiniteMaterials() { return true; }
+        public void itemUsed(InteractionHand hand) {}
+        public ItemStack getItemInHand(InteractionHand h) { return h == MAIN ? main : off; }
+        public ItemStack getMainHandItem() { return main; }
+        public ItemStack getOffhandItem() { return off; }
+        public boolean mayUseItemAt(BlockPos p, Direction d, ItemStack s) { return true; }
+        public boolean isWithinBlockInteractionRange(BlockPos p, double extra) {
+            return new AABB(p).distanceToSqr(getEyePosition()) <= 25;
+        }
+        public double blockInteractionRange() { return 5; }
+        public Vec3 getDeltaMovement() { return Vec3.ZERO; }
+        public boolean onGround() { return true; }
+        public BlockPos blockPosition() { return BlockPos.containing(position()); }
+        public boolean swing(InteractionHand h, SwingAnimation a, boolean local) { return true; }
+    }
+
+    static final class Mode extends MultiPlayerGameMode {
+        Mode() { super(null, null); }
+        public boolean isDestroying() { return false; }
+        public InteractionResult useItemOn(LocalPlayer player, InteractionHand hand, BlockHitResult hit) {
+            ItemStack stack = rider.getItemInHand(hand);
+            BlockPos pos = hit.getBlockPos();
+            BlockState state = world.getBlockState(pos);
+            if (!rider.sneak && FastPlacement.reacts(state)) {
+                opened.add(pos);
+                InteractionGuard.interacted(pos);
+                return InteractionResult.SUCCESS;
+            }
+            if (stack.isEmpty() || stack.getItem() instanceof BucketItem) return InteractionResult.PASS;
+            if (!(stack.getItem() instanceof BlockItem item)) {
+                if (stack.getItem() == Items.IRON_PICKAXE) return InteractionResult.PASS;
+                // A shovel makes paths of grass. The other items work on any block.
+                if (stack.getItem() == Items.IRON_SHOVEL) {
+                    if (!state.is(Blocks.GRASS_BLOCK)) return InteractionResult.PASS;
+                    world.cells.put(pos, Blocks.DIRT_PATH.defaultBlockState());
+                }
+                used.add(pos);
+                return InteractionResult.SUCCESS;
+            }
+            var context = new BlockPlaceContext(player, hand, stack, hit);
+            if (!context.canPlace()) return InteractionResult.FAIL;
+            BlockState after = item.getBlock().getStateForPlacement(context);
+            BlockPos cell = context.getClickedPos();
+            if (after == null || !world.isUnobstructed(after, cell, CollisionContext.empty())) return InteractionResult.FAIL;
+            world.cells.put(cell, after);
+            placed.add(cell);
+            // As PlacedBlockMixin does it
+            FastPlacement.placed(context, item);
+            ContinuousPlacement.placed(context, item);
+            return InteractionResult.SUCCESS;
+        }
+        public InteractionResult useItem(Player player, InteractionHand hand) {
+            airUses++;
+            return InteractionResult.SUCCESS;
+        }
+    }
+
+    private static ItemStack stack(Item item) {
+        try {
+            var ctor = ItemStack.class.getDeclaredConstructor(Holder.class, int.class, PatchedDataComponentMap.class);
+            ctor.setAccessible(true);
+            return ctor.newInstance(BuiltInRegistries.ITEM.wrapAsHolder(item), 1, new PatchedDataComponentMap(DataComponentMap.EMPTY));
+        } catch (ReflectiveOperationException error) {
+            throw new AssertionError(error);
+        }
+    }
+
+    // --- the game's side -------------------------------------------------------------------------------------------
+
+    private static void pick() {
+        InteractionGuard.beforePick(client.options.keyUse.isDown(), presses);
+        Vec3 eye = rider.getEyePosition(), end = eye.add(Vec3.directionFromRotation(rider.getXRot(), rider.getYRot()).scale(5));
+        client.hitResult = mob ? new EntityHitResult(rider, eye)
+                : world.clip(new ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, CollisionContext.empty()));
+        ContinuousPlacement.sample(client);
+        FastPlacement.sample(client);
+    }
+
+    private static void startUseItem() {
+        if (InteractionGuard.blocks(client)) return;
+        delay = 4;
+        if (client.hitResult.getType() == HitResult.Type.ENTITY) {
+            entityClicks++;
+            return;
+        }
+        for (InteractionHand hand : InteractionHand.values()) {
+            if (client.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK) {
+                InteractionResult result = client.gameMode.useItemOn(rider, hand, hit);
+                if (result instanceof InteractionResult.Success || result instanceof InteractionResult.Fail) return;
+            }
+            if (rider.getItemInHand(hand).getItem() instanceof BucketItem) {
+                client.gameMode.useItem(rider, hand);
+                return;
+            }
+        }
+    }
+
+    private interface Move { void at(double t) throws Exception; }
+
+    /** One tick: frames while the view and the player move, then the game's order in Minecraft.tick. */
+    private static void tick(int n, Move move) throws Exception {
+        for (int f = 1; f <= FRAMES; f++) {
+            move.at(n + (double) f / FRAMES);
+            pick();
+        }
+        rider.tickCount++;
+        if (delay > 0) delay--;
+        pick();
+        while (presses > 0) {
+            presses--;
+            ContinuousPlacement.beginClick();
+            FastPlacement.press(client);
+            startUseItem();
+        }
+        if (client.options.keyUse.isDown()) {
+            int seen = ContinuousPlacement.repeat(client) || FastPlacement.repeat(client) ? 1 : delay;
+            if (seen == 0 && !rider.using) {
+                ContinuousPlacement.beginClick();
+                startUseItem();
+            }
+        }
+        ContinuousPlacement.endTick(client);
+        FastPlacement.endTick(client);
+    }
+
+    private static void run(int ticks, Move move) throws Exception {
+        for (int i = 0; i < ticks; i++) tick(i, move);
+    }
+
+    private static void reset(Item main, Item off) throws Exception {
+        client.options.keyUse.setDown(false);
+        ContinuousPlacement.endTick(client);
+        FastPlacement.endTick(client);
+        InteractionGuard.beforePick(false, 0);
+        world.cells.clear();
+        for (List<?> list : List.of(placed, opened, used)) list.clear();
+        delay = entityClicks = airUses = 0;
+        mob = rider.sneak = rider.using = false;
+        rider.main = main == null ? ItemStack.EMPTY : stack(main);
+        rider.off = off == null ? ItemStack.EMPTY : stack(off);
+        if (main == Items.IRON_SHOVEL) rider.main.set(DataComponents.BLOCK_TRANSFORMER, Holder.direct(null));
+        rider.bag.setSelectedSlot(0);
+        stand(.5, 0, .5);
+        var defaults = new io.github.hiveko.placementtweaks.config.PlacementTweaksConfig();
+        for (var field : defaults.getClass().getFields()) field.set(PlacementTweaks.getInstance().config, field.get(defaults));
+    }
+
+    private static void press() {
+        client.options.keyUse.setDown(true);
+        presses = 1;
+    }
+
+    private static void floor(Block block, int from, int to) {
+        for (int x = -3; x <= 3; x++) for (int z = from; z <= to; z++) world.cells.put(new BlockPos(x, -1, z), block.defaultBlockState());
+    }
+
+    private static void stand(double x, double y, double z) throws Exception { set(Entity.class, rider, "position", new Vec3(x, y, z)); }
+
+    /** Look at a point of the world. */
+    private static void look(double x, double y, double z) {
+        Vec3 d = new Vec3(x, y, z).subtract(rider.getEyePosition());
+        rider.setYRot((float) Math.toDegrees(Math.atan2(-d.x, d.z)));
+        rider.setXRot((float) -Math.toDegrees(Math.atan2(d.y, Math.sqrt(d.x * d.x + d.z * d.z))));
+    }
+
+    /** Hold Use on the floor four blocks away and turn the view towards the player within the given time. */
+    private static void sweep(int ticks, double moving) throws Exception {
+        look(.5, 0, 4.5);
+        press();
+        tick(0, t -> {}); // the game handles a click at its next tick, wherever the crosshair is by then
+        run(ticks, t -> look(.5, 0, 4.5 - Math.min(3, t * 3 / moving)));
+    }
+
+    /** The floor cells in a line that got a block, and nothing anywhere else. */
+    private static void onlyLine(int from, int to, String what) {
+        for (BlockPos pos : placed) check(pos.getY() == 0 && pos.getX() == 0 && pos.getZ() >= from && pos.getZ() <= to, what + ": stray " + pos);
+        for (int z = from; z <= to; z++) check(placed.contains(new BlockPos(0, 0, z)), what + ": gap at " + z);
+        check(placed.size() == to - from + 1, what + ": count");
+    }
+
+    // --- cases ----------------------------------------------------------------------------------------------------
+
+    // Not a constant: the registries are filled in main.
+    private static Block[] kinds() {
+        return new Block[]{Blocks.OAK_STAIRS, Blocks.OAK_FENCE, Blocks.COBBLESTONE_WALL, Blocks.GLASS_PANE,
+                Blocks.TORCH, Blocks.OAK_PRESSURE_PLATE, Blocks.RAIL, Blocks.DANDELION, Blocks.CANDLE};
+    }
+
+    private static void sweeps() throws Exception {
+        for (Block block : kinds()) {
+            for (int speed : new int[]{4, 8, 20}) {
+                reset(block.asItem(), null);
+                floor(Blocks.GRASS_BLOCK, -4, 8);
+                sweep(speed + 4, speed);
+                onlyLine(1, 4, block + " swept in " + speed + " ticks");
+            }
+            // The game alone places one every four ticks and leaves gaps.
+            reset(block.asItem(), null);
+            PlacementTweaks.getInstance().config.fastPlacement = false;
+            floor(Blocks.GRASS_BLOCK, -4, 8);
+            sweep(4, 4);
+            check(placed.size() <= 2, block + " at the game's own pace without the switch");
+        }
+    }
+
+    private static void away() throws Exception {
+        for (Block block : kinds()) {
+            // Away from the player the new block is in front of the floor. No second layer on it or its sides.
+            reset(block.asItem(), null);
+            floor(Blocks.GRASS_BLOCK, -4, 8);
+            look(.5, 0, 1.6);
+            press();
+            run(30, t -> look(.5, 0, 1.6 + Math.min(3, t * 3 / 20)));
+            for (BlockPos pos : placed) check(pos.getY() == 0 && pos.getX() == 0, block + " swept away: stray " + pos);
+            check(placed.size() >= 2, block + " swept away reaches further cells");
+        }
+    }
+
+    private static void still() throws Exception {
+        for (Block block : kinds()) for (boolean sneak : new boolean[]{false, true}) {
+            reset(block.asItem(), null);
+            floor(Blocks.GRASS_BLOCK, -4, 8);
+            rider.sneak = sneak;
+            look(.5, 0, 2.5);
+            press();
+            run(40, t -> {});
+            check(placed.size() == 1, block + " held on one spot places once");
+        }
+    }
+
+    /** Sneak backwards off a block and hold Use on the side of the last one, the usual way to bridge. */
+    private static void backwards() throws Exception {
+        for (Block block : new Block[]{Blocks.OAK_STAIRS, Blocks.STONE, Blocks.STONE_SLAB, Blocks.OAK_FENCE}) {
+            reset(block.asItem(), null);
+            world.cells.put(new BlockPos(0, -1, 0), Blocks.STONE.defaultBlockState());
+            rider.sneak = true;
+            double back = block == Blocks.OAK_FENCE ? .375 : 0; // the post is thinner than its cell
+            stand(.5, 0, 1.25);
+            look(.5, -.75, 1.0);
+            press();
+            run(60, t -> {
+                double z = 1.25 + t * .065;
+                stand(.5, 0, z);
+                double edge = Math.floor(z - .2), in = edge > 1 ? back : 0;
+                look(.5, -.75 + in, edge - in);
+            });
+            for (int z = 1; z <= 4; z++) check(placed.contains(new BlockPos(0, -1, z)), block + " bridge backwards " + z);
+            for (BlockPos pos : placed) check(pos.getX() == 0 && pos.getY() == -1, block + " bridge: stray " + pos);
+        }
+    }
+
+    private static void pillar() throws Exception {
+        reset(Blocks.STONE.asItem(), null);
+        PlacementTweaks.getInstance().config.continuousPlacement = false;
+        floor(Blocks.STONE, -2, 2);
+        rider.setXRot(90);
+        double[] jump = {0, .42, .753, 1.001, 1.166, 1.249, 1.249, 1.171, 1.015};
+        press();
+        double ground = 0;
+        for (int i = 0; i < 54; i++) {
+            int step = i % jump.length;
+            // Land on the block placed during the jump, if there is one.
+            if (step == 0 && i > 0 && world.cells.containsKey(new BlockPos(0, (int) ground, 0))) ground++;
+            stand(.5, ground + jump[step], .5);
+            tick(i, t -> {});
+        }
+        check(placed.size() >= 4, "jumping up while holding Use");
+        for (int i = 0; i < placed.size(); i++) check(placed.get(i).equals(new BlockPos(0, i, 0)), "pillar without gaps");
+    }
+
+    private static void reactions() throws Exception {
+        for (Block block : new Block[]{Blocks.CHEST, Blocks.CRAFTING_TABLE, Blocks.LEVER, Blocks.OAK_TRAPDOOR, Blocks.OAK_FENCE_GATE,
+                Blocks.NOTE_BLOCK, Blocks.REPEATER, Blocks.BARREL}) {
+            reset(Blocks.OAK_STAIRS.asItem(), null);
+            floor(Blocks.STONE, -4, 8);
+            world.cells.put(new BlockPos(0, -1, 3), block.defaultBlockState());
+            sweep(20, 16);
+            check(opened.isEmpty(), "crossing " + block + " does not use it");
+            check(placed.contains(new BlockPos(0, 0, 4)) && placed.contains(new BlockPos(0, 0, 1)), "both sides of " + block);
+        }
+        reset(Blocks.OAK_STAIRS.asItem(), null);
+        floor(Blocks.STONE, -4, 8);
+        world.cells.put(new BlockPos(0, -1, 2), Blocks.CRAFTING_TABLE.defaultBlockState());
+        rider.sneak = true;
+        sweep(20, 16);
+        check(opened.isEmpty() && placed.contains(new BlockPos(0, 0, 2)), "sneaking places on a crafting table");
+    }
+
+    private static void door() throws Exception {
+        for (Block held : new Block[]{Blocks.STONE, Blocks.OAK_STAIRS, Blocks.TORCH}) for (boolean fast : new boolean[]{true, false}) {
+            reset(held.asItem(), null);
+            PlacementTweaks.getInstance().config.fastPlacement = fast;
+            floor(Blocks.STONE, -4, 8);
+            // The first click uses the block in front, which then is out of the way, like a trapdoor.
+            BlockPos front = new BlockPos(0, 1, 2);
+            world.cells.put(front, Blocks.BARREL.defaultBlockState());
+            look(.5, 1.5, 2.5);
+            press();
+            tick(0, t -> {});
+            check(opened.equals(List.of(front)), "the first click uses the block");
+            world.cells.remove(front);
+            look(.5, 0, 3.5);
+            run(20, t -> {});
+            check(placed.isEmpty() && opened.size() == 1, "nothing behind it is clicked in the same hold");
+            client.options.keyUse.setDown(false);
+            tick(0, t -> {});
+            press();
+            tick(0, t -> {});
+            check(placed.size() == 1, "a new press works again");
+        }
+    }
+
+    private static void items() throws Exception {
+        Item[] each = {Items.IRON_SHOVEL, Items.FLINT_AND_STEEL, Items.ARMOR_STAND, Items.ITEM_FRAME, Items.PIG_SPAWN_EGG};
+        String[] names = {"fastTools", "fastTools", "fastArmorStands", "fastItemFrames", "fastSpawnEggs"};
+        for (int i = 0; i < each.length; i++) for (boolean on : new boolean[]{true, false}) {
+            reset(each[i], null);
+            var config = PlacementTweaks.getInstance().config;
+            config.getClass().getField(names[i]).set(config, on);
+            floor(Blocks.GRASS_BLOCK, -4, 8);
+            sweep(8, 5);
+            if (on) {
+                check(used.size() == 4, each[i] + " once per block");
+                run(20, t -> {});
+                check(used.size() == 4, each[i] + " not again on the same block");
+            } else check(used.size() < 4, each[i] + " switched off: the game's pace");
+        }
+        for (boolean on : new boolean[]{true, false}) {
+            reset(Items.WATER_BUCKET, null);
+            PlacementTweaks.getInstance().config.fastBuckets = on;
+            floor(Blocks.STONE, -4, 8);
+            sweep(20, 16);
+            if (on) check(airUses == 4, "bucket once per block, not " + airUses);
+            int before = airUses;
+            run(12, t -> {});
+            check(on ? airUses == before : airUses > before, "bucket held still");
+        }
+        // Shovel and torches: a path on grass, a torch on stone.
+        reset(Items.IRON_SHOVEL, Items.TORCH);
+        floor(Blocks.GRASS_BLOCK, -4, 2);
+        floor(Blocks.STONE, 3, 8);
+        sweep(16, 12);
+        check(used.size() == 2 && placed.size() == 2, "shovel and torch");
+    }
+
+    private static void hands() throws Exception {
+        for (Item main : new Item[]{Items.IRON_PICKAXE, null, Items.ENDER_PEARL, Items.BOW}) {
+            reset(main, Items.OAK_STAIRS);
+            floor(Blocks.STONE, -4, 8);
+            sweep(8, 5);
+            boolean free = main == null || main == Items.IRON_PICKAXE;
+            check(free ? placed.size() == 4 : placed.size() < 4, "off hand beside " + main);
+        }
+        reset(null, Items.OAK_STAIRS);
+        PlacementTweaks.getInstance().config.offhand = false;
+        floor(Blocks.STONE, -4, 8);
+        sweep(8, 5);
+        check(placed.size() < 4, "off hand switched off");
+    }
+
+    private static void limits() throws Exception {
+        // Rows keep their blocks.
+        reset(Items.STONE, null);
+        floor(Blocks.STONE, -4, 8);
+        sweep(12, 8);
+        check(ContinuousPlacement.holding(), "full blocks start a row");
+        onlyLine(1, 4, "row");
+        // With rows off, full blocks are placed like the others.
+        reset(Items.STONE, null);
+        PlacementTweaks.getInstance().config.continuousPlacement = false;
+        floor(Blocks.STONE, -4, 8);
+        sweep(12, 8);
+        check(!ContinuousPlacement.holding(), "no row");
+        onlyLine(1, 4, "rows off");
+        // From the sky onto the floor: no wait, and the row starts there.
+        reset(Items.STONE, null);
+        floor(Blocks.STONE, -4, 8);
+        rider.setXRot(-60);
+        press();
+        run(3, t -> {});
+        look(.5, 0, 3.5);
+        run(1, t -> {});
+        check(placed.size() == 1 && ContinuousPlacement.holding(), "row from a press in the air");
+
+        // A mob in passing, and a press on a mob.
+        reset(Items.OAK_STAIRS, null);
+        floor(Blocks.STONE, -4, 8);
+        look(.5, 0, 3.5);
+        press();
+        run(1, t -> {});
+        mob = true;
+        run(20, t -> {});
+        check(entityClicks == 0, "a held button does not click a mob in passing");
+        reset(Items.OAK_STAIRS, null);
+        mob = true;
+        press();
+        run(9, t -> {});
+        check(entityClicks == 3, "a press on a mob is the game's");
+
+        // Another slot, then the last item.
+        reset(Items.OAK_STAIRS, null);
+        floor(Blocks.STONE, -4, 8);
+        look(.5, 0, 4.5);
+        press();
+        run(4, t -> {});
+        rider.bag.setSelectedSlot(3);
+        rider.main = stack(Items.OAK_FENCE);
+        run(8, t -> look(.5, 0, 4.5 - Math.min(3, t * 3 / 6)));
+        check(world.getBlockState(new BlockPos(0, 0, 4)).is(Blocks.OAK_STAIRS)
+                && world.getBlockState(new BlockPos(0, 0, 2)).is(Blocks.OAK_FENCE), "go on with another slot");
+        rider.main = ItemStack.EMPTY;
+        world.cells.put(new BlockPos(0, 0, 2), Blocks.CHEST.defaultBlockState());
+        look(.5, .5, 2.5);
+        run(20, t -> {});
+        check(opened.isEmpty(), "an empty hand opens nothing until the button is released");
+        rider.main = stack(Items.OAK_FENCE);
+        int before = placed.size();
+        look(1.5, 0, 2.5);
+        run(2, t -> {});
+        check(placed.size() == before + 1, "go on when the hand is refilled");
+
+        // Eating, and everything off.
+        reset(Items.OAK_STAIRS, null);
+        floor(Blocks.STONE, -4, 8);
+        look(.5, 0, 4.5);
+        press();
+        run(2, t -> {});
+        rider.using = true;
+        run(8, t -> look(.5, 0, 4.5 - Math.min(3, t * 3 / 6)));
+        check(placed.size() == 1, "rest while an item is in use");
+        reset(Items.OAK_STAIRS, null);
+        PlacementTweaks.getInstance().config.enabled = false;
+        floor(Blocks.STONE, -4, 8);
+        sweep(8, 6);
+        check(placed.size() < 4, "mod switched off");
+    }
+
+    private static void sand() throws Exception {
+        reset(Items.SAND, null);
+        world.cells.put(new BlockPos(0, 1, 3), Blocks.STONE.defaultBlockState());
+        look(.5, 1.5, 3);
+        press();
+        BlockPos cell = new BlockPos(0, 1, 2);
+        for (int i = 0; i < 17; i++) {
+            tick(i, t -> {});
+            world.cells.remove(cell); // it falls
+        }
+        check(placed.size() == 5, "sand over air goes on at the game's pace, not " + placed.size());
+    }
+
+    private static void reacting() {
+        var names = new TreeSet<String>();
+        for (Block block : BuiltInRegistries.BLOCK)
+            if (FastPlacement.reacts(block.defaultBlockState())) names.add(block.getClass().getSimpleName());
+        for (String name : new String[]{"ChestBlock", "DoorBlock", "TrapDoorBlock", "LeverBlock", "ButtonBlock", "CraftingTableBlock", "NoteBlock",
+                "RepeaterBlock", "ComparatorBlock", "AnvilBlock", "FenceGateBlock", "ShelfBlock", "CampfireBlock", "DecoratedPotBlock"})
+            check(names.contains(name), name + " reacts");
+        for (Block block : new Block[]{Blocks.STONE, Blocks.OAK_FENCE, Blocks.OAK_STAIRS, Blocks.CAULDRON, Blocks.FLOWER_POT, Blocks.TNT, Blocks.CANDLE,
+                Blocks.REDSTONE_ORE, Blocks.CARVED_PUMPKIN, Blocks.OAK_LOG})
+            check(!FastPlacement.reacts(block.defaultBlockState()), block + " takes a block beside it");
+        System.out.println(names.size() + " kinds of blocks react: " + names);
+    }
+
+    public static void main(String[] args) throws Exception {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        client = blank(Client.class);
+        set(Minecraft.class, null, "instance", client);
+        set(Minecraft.class, client, "options", blank(Options.class));
+        set(Minecraft.class, client, "gui", blank(Gui.class));
+        for (String key : new String[]{"keyUse", "keyAttack", "keyJump"}) set(Options.class, client.options, key, blank(KeyMapping.class));
+        rider = blank(Rider.class);
+        set(Entity.class, rider, "eyeHeight", 1.62f);
+        rider.abilities = new Abilities();
+        rider.bag = blank(Inventory.class);
+        world = blank(World.class);
+        world.cells = new HashMap<>();
+        world.border = new WorldBorder();
+        client.level = world;
+        client.player = rider;
+        client.gameMode = blank(Mode.class);
+        reacting();
+        sweeps();
+        away();
+        still();
+        backwards();
+        pillar();
+        reactions();
+        door();
+        items();
+        hands();
+        limits();
+        sand();
+        System.out.println("PASS " + checks + " fast placement assertions");
+    }
+}

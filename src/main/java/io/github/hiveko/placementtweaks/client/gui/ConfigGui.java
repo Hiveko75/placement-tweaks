@@ -15,6 +15,7 @@ public class ConfigGui {
         ConfigBuilder builder = ConfigBuilder.create().setParentScreen(parent).setTitle(Component.translatable("placement-tweaks.config"));
         builder.setSavingRunnable(() -> PlacementTweaks.getInstance().saveConfig());
         ConfigCategory options = builder.getOrCreateCategory(Component.translatable("placement-tweaks.config.options"));
+        ConfigCategory fast = builder.getOrCreateCategory(Component.translatable("placement-tweaks.config.fast"));
         ConfigCategory indicator2d = builder.getOrCreateCategory(Component.translatable("placement-tweaks.config.indicator2d"));
         ConfigCategory indicator3d = builder.getOrCreateCategory(Component.translatable("placement-tweaks.config.indicator3d"));
         ConfigCategory animation = builder.getOrCreateCategory(Component.translatable("placement-tweaks.config.animation"));
@@ -33,6 +34,14 @@ public class ConfigGui {
             case 2 -> Component.translatable("placement-tweaks.config.indicator.axis.vertical");
             default -> Component.translatable("placement-tweaks.config.indicator.axis.both");
         }).setSaveConsumer((newValue) -> config.axis = newValue).build());
+
+        fast.addEntry(entryBuilder.startBooleanToggle(Component.translatable("placement-tweaks.config.fast.enabled"), config.fastPlacement).setDefaultValue(true).setTooltip(Component.translatable("placement-tweaks.config.fast.enabled.tooltip")).setSaveConsumer(v -> config.fastPlacement = v).build());
+        fast.addEntry(entryBuilder.startBooleanToggle(Component.translatable("placement-tweaks.config.fast.tools"), config.fastTools).setDefaultValue(true).setSaveConsumer(v -> config.fastTools = v).build());
+        fast.addEntry(entryBuilder.startBooleanToggle(Component.translatable("placement-tweaks.config.fast.buckets"), config.fastBuckets).setDefaultValue(true).setSaveConsumer(v -> config.fastBuckets = v).build());
+        fast.addEntry(entryBuilder.startBooleanToggle(Component.translatable("placement-tweaks.config.fast.armorStands"), config.fastArmorStands).setDefaultValue(true).setSaveConsumer(v -> config.fastArmorStands = v).build());
+        fast.addEntry(entryBuilder.startBooleanToggle(Component.translatable("placement-tweaks.config.fast.itemFrames"), config.fastItemFrames).setDefaultValue(true).setSaveConsumer(v -> config.fastItemFrames = v).build());
+        fast.addEntry(entryBuilder.startBooleanToggle(Component.translatable("placement-tweaks.config.fast.spawnEggs"), config.fastSpawnEggs).setDefaultValue(true).setSaveConsumer(v -> config.fastSpawnEggs = v).build());
+        fast.addEntry(entryBuilder.startBooleanToggle(Component.translatable("placement-tweaks.config.fast.breaking"), config.fastBreaking).setDefaultValue(false).setTooltip(Component.translatable("placement-tweaks.config.fast.breaking.tooltip")).setSaveConsumer(v -> config.fastBreaking = v).build());
 
         indicator2d.addEntry(entryBuilder.startSelector(Component.translatable("placement-tweaks.config.indicator.style2d"), new Byte[]{0, 1, 2}, config.indicator2DStyle).setDefaultValue((byte) 0).setNameProvider((value) -> switch (value) {
             case 1 -> Component.translatable("placement-tweaks.config.indicator.style2d.quark");

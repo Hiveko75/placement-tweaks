@@ -22,9 +22,10 @@ final class RowPath {
     private boolean probeEdge;
     // At most one real support, never a queue of predicted walking targets.
     private BlockPos exitSupport;
-    // An interrupted turn may still start at the height of the double slab.
+    // An interrupted turn may still start at the height of the block it left: a
+    // double slab, or any block with a full top beside it.
     // Keep that landing separate from the pending step discarded by Sneak/Attack.
-    private BlockPos doubleLanding;
+    private BlockPos fullLanding;
     private BlockPos continuing;
     BlockPos last;
 
@@ -62,7 +63,7 @@ final class RowPath {
     // Track walking even while waiting for server replies. Takeoff can only spend flight distance.
     void trackInput(Vec3 feet, boolean flying, boolean shift) {
         if (!flying) anchor = feet;
-        if (flying) doubleLanding = null;
+        if (flying) fullLanding = null;
         if (flying || shift) interruptWalk(feet);
         if (!shift) return;
         // Shift also means Descend. Keep horizontal flight, discard the change in height.
@@ -82,14 +83,14 @@ final class RowPath {
         exitSupport = null;
         probeEdge = feet.subtract(previous).lengthSqr() > 1e-10;
         // A lower-slab bend changes the next item state while the player
-        // can still be standing on the original double slab.
+        // can still be standing on the original full block.
         boolean atRowHeight = Math.abs(feet.y - (last.getY() + top)) <= 0.02;
-        if (doubleLanding != null && (atRowHeight || !world.inRange(doubleLanding)
-                || Math.abs(feet.y - (doubleLanding.getY() + 1)) > 0.02
-                || Math.abs(feet.x - (doubleLanding.getX() + .5)) > .8
-                || Math.abs(feet.z - (doubleLanding.getZ() + .5)) > .8
-                || !world.doubleSlab(doubleLanding))) doubleLanding = null;
-        boolean atExitHeight = doubleLanding != null;
+        if (fullLanding != null && (atRowHeight || !world.inRange(fullLanding)
+                || Math.abs(feet.y - (fullLanding.getY() + 1)) > 0.02
+                || Math.abs(feet.x - (fullLanding.getX() + .5)) > .8
+                || Math.abs(feet.z - (fullLanding.getZ() + .5)) > .8
+                || !world.fullTop(fullLanding))) fullLanding = null;
+        boolean atExitHeight = fullLanding != null;
         if (!bridge && (!floor || (!atRowHeight && !atExitHeight))) return null;
         if (bridge && (feet.y < last.getY() + .45 || feet.y > last.getY() + 2.3)) return null;
         // On a level floor a shifted camera ray can still point down the old
@@ -217,7 +218,7 @@ final class RowPath {
     }
 
     void advance(BlockPos next, Vec3 feet, Vec3 aim, boolean surface) {
-        doubleLanding = null;
+        fullLanding = null;
         floor = surface;
         walked = feet;
         continuing = null;
@@ -252,7 +253,7 @@ final class RowPath {
         boolean replaceable(BlockPos pos);
         boolean step(BlockPos next, Direction side);
         default boolean standingOn(BlockPos pos) { return false; }
-        default boolean doubleSlab(BlockPos pos) { return false; }
+        default boolean fullTop(BlockPos pos) { return false; }
         default boolean existingBend(BlockPos pos, Direction side) { return canAttach(pos, side); }
         default boolean canAttach(BlockPos support, Direction side) {
             return inRange(support) && !replaceable(support);
@@ -280,7 +281,7 @@ final class RowPath {
                         if (!addBend(world, feet, aim, other, z)) return;
                         bend = other;
                     }
-                    if (!bridge && world.doubleSlab(from)) doubleLanding = from;
+                    if (!bridge && world.fullTop(from)) fullLanding = from;
                 }
             }
             exitSupport = bend;

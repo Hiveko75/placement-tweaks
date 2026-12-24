@@ -93,6 +93,9 @@ public final class ContinuousPlacement implements RowPath.Surface {
                 && !AccuratePlacement.busy() && !AxiomPlacement.busy();
     }
 
+    /** A row is running or waits for the button to be released. */
+    public static boolean holding() { return active != null; }
+
     public static void beginClick() {
         active = null;
         fresh = enabled();
@@ -452,14 +455,14 @@ public final class ContinuousPlacement implements RowPath.Surface {
         return inRange(support) && nextHorizontal().onSupport(level, support, side) != null;
     }
 
-    @Override public boolean doubleSlab(BlockPos pos) {
-        return level.getBlockState(pos).getValueOrElse(BlockStateProperties.SLAB_TYPE, null) == SlabType.DOUBLE;
+    @Override public boolean fullTop(BlockPos pos) {
+        return level.getBlockState(pos).isFaceSturdy(level, pos, Direction.UP);
     }
 
     @Override public boolean existingBend(BlockPos pos, Direction side) {
-        // Locally an upright log uses a vertical hit in the destination. A solid
+        // Locally a log can use a hit along its axis in the destination. A solid
         // neighbour already connects the row even though its side would turn the log.
-        if (!remote && target.axis() == Direction.Axis.Y && inRange(pos)) {
+        if (!remote && target.axis() != null && inRange(pos)) {
             return level.getBlockState(pos).isCollisionShapeFullBlock(level, pos);
         }
         return canAttach(pos, side);

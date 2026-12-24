@@ -27,7 +27,7 @@ $temp = Join-Path ([IO.Path]::GetTempPath()) ("placement-tweaks-check-" + [guid]
 $package = 'io/github/hiveko/placementtweaks/client/feature'
 $folder = Join-Path $temp $package
 [void][IO.Directory]::CreateDirectory($folder)
-foreach ($file in 'RowPath.java','RepeatTarget.java','SlabPreview.java','Predictions.java','PredictionSource.java','PlacementFeature.java','ContinuousPlacement.java') {
+foreach ($file in 'RowPath.java','RepeatTarget.java','SlabPreview.java','Predictions.java','PredictionSource.java','PlacementFeature.java','ContinuousPlacement.java','FastPlacement.java','InteractionGuard.java') {
     Copy-Item -LiteralPath "$root/src/main/java/$package/$file" -Destination $folder
 }
 $handler = 'io/github/hiveko/placementtweaks/client/handler'
@@ -35,7 +35,7 @@ $handler = 'io/github/hiveko/placementtweaks/client/handler'
 foreach ($file in 'PlacementRay.java','RayTraceHandler.java') {
     Copy-Item -LiteralPath "$root/src/main/java/$handler/$file" -Destination "$temp/$handler"
 }
-Copy-Item -LiteralPath "$PSScriptRoot/MotionCheck.java","$PSScriptRoot/BlockCheck.java","$PSScriptRoot/ControllerCheck.java" -Destination $folder
+Copy-Item -LiteralPath "$PSScriptRoot/MotionCheck.java","$PSScriptRoot/BlockCheck.java","$PSScriptRoot/ControllerCheck.java","$PSScriptRoot/FastCheck.java" -Destination $folder
 $mod = 'io/github/hiveko/placementtweaks'
 foreach ($name in 'config/PlacementTweaksConfig.java','client/integrations/AccuratePlacement.java','client/integrations/AxiomPlacement.java','client/integrations/LeawindPlacement.java') {
     [void][IO.Directory]::CreateDirectory((Split-Path "$temp/$mod/$name"))
@@ -83,6 +83,8 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Motion checks failed' }
         & java --class-path $cp "$folder/BlockCheck.java"
         if ($LASTEXITCODE -ne 0) { throw 'Block checks failed' }
+        & java --class-path $cp "$folder/FastCheck.java"
+        if ($LASTEXITCODE -ne 0) { throw 'Fast placement checks failed' }
     }
     & java --class-path $cp "$folder/ControllerCheck.java"
     if ($LASTEXITCODE -ne 0) { throw 'Controller checks failed' }

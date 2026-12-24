@@ -2,6 +2,7 @@ package io.github.hiveko.placementtweaks.client.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import io.github.hiveko.placementtweaks.client.feature.ContinuousPlacement;
+import io.github.hiveko.placementtweaks.client.feature.FastPlacement;
 import net.minecraft.client.Minecraft;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -15,6 +16,14 @@ abstract class HeldUseMixin {
     @Inject(method = "pick(F)V", at = @At("RETURN"))
     private void placementtweaks$sample(float partialTick, CallbackInfo ci) {
         ContinuousPlacement.sample((Minecraft) (Object) this);
+        FastPlacement.sample((Minecraft) (Object) this);
+    }
+
+    // Only the call for a new press, not the one for a held button.
+    @Inject(method = "handleKeybinds", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/Minecraft;startUseItem()V", ordinal = 0))
+    private void placementtweaks$press(CallbackInfo ci) {
+        FastPlacement.press((Minecraft) (Object) this);
     }
 
     // Arm both discrete clicks and vanilla retries after an obstructed first jump.
@@ -28,6 +37,7 @@ abstract class HeldUseMixin {
     @ModifyExpressionValue(method = "handleKeybinds", at = @At(value = "FIELD",
             target = "Lnet/minecraft/client/Minecraft;rightClickDelay:I"))
     private int placementtweaks$repeat(int delay) {
-        return ContinuousPlacement.repeat((Minecraft) (Object) this) ? 1 : delay;
+        Minecraft mc = (Minecraft) (Object) this;
+        return ContinuousPlacement.repeat(mc) || FastPlacement.repeat(mc) ? 1 : delay;
     }
 }

@@ -2,6 +2,26 @@
 > The text below is from before the rename. There, "Reacharound" is this mod, except where it says "original Reacharound",
 > and `-Dreacharound.trace` is now `-Dplacement-tweaks.trace`.
 
+# Fast placement and fixes, 24 Dec 2026
+
+New since e266280. Checked outside the game only.
+
+1. **FastPlacement** covers what ContinuousPlacement does not build rows of. It starts with the game's own click, remembers the
+   hits of every frame (at most 12) and uses them in the next tick, at most six times per tick. A cell is tried once. Blocks of
+   the same hold are no support, except the last one after the player has moved a block away from it.
+2. **InteractionGuard**: when the clicked block reacts (a door opens), the rest of that hold can only click the same block.
+3. **Settings file**: a file that is cut off, empty or holds a wrong value no longer stops the game. It is kept as
+   `placement-tweaks.json.damaged`. Saving writes a new file first and then swaps it in.
+4. **Rows**: a diagonal step off a full block beside the row is treated like one off a double slab, and a lying log no longer
+   takes an existing bend that it cannot use.
+5. **Fast block breaking**, off by default. The pause after the first block of a click stays.
+
+`checks/FastCheck.java` uses the game's shapes and rays with five frames per tick: nine kinds of blocks swept at three speeds,
+swept away, held still, bridged backwards and stacked while jumping, eight blocks that react, the door case, every item group
+switched on and off, both hands, a changed slot, a refilled hand, sand over air, and the mod switched off. It passes 456
+assertions, and the older checks pass as before (47,724 motion, 865 block, 36,654 controller). All mixins were applied to the
+classes of 26.4.1 in memory, and each hook is where it should be. Accurate Block Placement and Leawind were not part of this run.
+
 # Reacharound prototype 4 for Minecraft 26.4.1
 
 Local branch `test/bedrock-placement-26.4.1-v4` starts at 4db26fa with the full uncommitted prototype 3 source copied in first. Compare working files with the v3 folder. The two branch tips alone have identical code. No mod build, installation or launch for v4.
@@ -131,7 +151,7 @@ The v3 test that switched from a floor to an unbacked wall within a hold failed 
 
 ## In-game tests after a separate build request
 
-1. Check bedrock.4 in the log. Start with ABP absent, conflicting Axiom modes off, Reacharound, held rows and camera aim on. Use the trace flag to distinguish an assisted repeat from vanilla. Compare with held rows off and the mod disabled.
+1. Check placement-tweaks 1.0.0 in the log. Start with ABP absent, conflicting Axiom modes off, Reacharound, held rows and camera aim on. Use the trace flag to distinguish an assisted repeat from vanilla. Compare with held rows off and the mod disabled.
 2. In Survival over safe ground, bridge five blocks in each direction and turn 90 degrees. Try 10-degree drift either way, diagonal walking, backing up, pausing and moving forward. Repeat over water, through short grass, with mobs crossing the aim and a blocked cell. Fly straight and diagonally at two speeds.
 3. Look down and hold Use before jumping, then reverse the order. Try low ceilings and both slab halves. Confirm the pillar has no air gaps. On horizontal bridges start from each half and watch for unrequested doubles.
 4. Sweep towards and away from the player at a shallow angle, flick five cells, cross a hole, change floor to wall, step back and stand still. Check crafting tables, note blocks, rotated logs, quartz pillars, looms, observers, pistons and glazed terracotta. Watch for menus, note changes and rotation.
@@ -172,7 +192,13 @@ The v3 test that switched from a floor to an unbacked wall within a hold failed 
 34. Turn diagonally from a double slab into lower slabs. With delayed replies, tap Sneak or Attack after the bend, release while still and then move. Check both the landing and the exact positions of the new slabs.
 35. On a server step off a crafting table into a corner with stone on the other side. Check that the gap fills and the table stays closed. Try a chest instead of the stone.
 36. In singleplayer turn a corner with upright logs with either side already solid. Expect just the destination log, still upright. Repeat with neither side present and check for one connecting log. On a server verify that a missing vertical face still prevents unsupported placement.
+37. Hold Use with stairs, fences, panes, torches and carpets and sweep over a floor, towards you and away from you. Check for gaps and for blocks on the sides of new ones. Bridge backwards while sneaking, and jump up on a pillar of stairs.
+38. Sweep with a torch over a chest, a crafting table and a lever. None may open or switch. Repeat while sneaking.
+39. Click a trapdoor with another one behind it, and keep the button down. Only the first may move. Do the same with a door and a block in the hand.
+40. Sweep with a shovel, a hoe, an axe, both kinds of buckets, armor stands, item frames and spawn eggs, with the switches on and off. Then a shovel in the main hand with torches in the off hand.
+41. Switch fast block breaking on with a key and hold Attack in Survival and Creative. One short click must still take one block.
+42. On a server with some delay, sweep with stairs and check that no block disappears again.
 
 A sweep interrupted by the player's body can still pause. Directional blocks may require a matching face. The existing multi-version workflow does not select this local test branch.
 
-No parity claim for other partial blocks, tools, buckets, frames, armor stands, spawn eggs or breaking. No live server or gameplay results yet.
+No live server or gameplay results yet.

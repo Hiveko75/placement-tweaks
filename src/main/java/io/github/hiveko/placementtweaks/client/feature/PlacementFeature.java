@@ -138,6 +138,7 @@ public class PlacementFeature {
 
     public static void tick(Minecraft mc) {
         ContinuousPlacement.endTick(mc);
+        FastPlacement.endTick(mc);
         LocalPlayer player = mc.player;
         PlacementTarget next = null;
         if (config.enabled && player != null && mc.level != null && mc.gui.screen() == null) {
@@ -151,7 +152,8 @@ public class PlacementFeature {
     }
 
     public static InteractionResult useItem(Player player, Level world, InteractionHand hand) {
-        if (!world.isClientSide() || !config.enabled || player != client.player || client.gameMode == null)
+        if (!world.isClientSide() || !config.enabled || InteractionGuard.active()
+                || player != client.player || client.gameMode == null)
             return InteractionResult.PASS;
         // Leawind refreshes the pick on interaction. Never apply the previous tick's HUD target.
         PlacementTarget target = find(client.player, hand);
@@ -172,16 +174,22 @@ public class PlacementFeature {
     }
 
     public static void keybindToggle(Minecraft client) {
+        while (PlacementTweaks.getInstance().keyBindingFastBreaking.consumeClick()) {
+            config.fastBreaking = !config.fastBreaking;
+            announce(client, "placement-tweaks.message.fastBreaking", config.fastBreaking);
+        }
         while (PlacementTweaks.getInstance().keyBindingToggle.consumeClick()) {
             config.enabled = !config.enabled;
-
-            if (client.player != null) {
-                // Shown above the hotbar (action bar) instead of in chat
-                Component state = Component.translatable(config.enabled ? "placement-tweaks.message.on" : "placement-tweaks.message.off")
-                        .withStyle(config.enabled ? ChatFormatting.GREEN : ChatFormatting.RED);
-                client.player.sendOverlayMessage(Component.translatable("placement-tweaks.message", state).withStyle(ChatFormatting.GRAY));
-            }
+            announce(client, "placement-tweaks.message", config.enabled);
         }
+    }
+
+    // Shown above the hotbar (action bar) instead of in chat
+    private static void announce(Minecraft client, String key, boolean on) {
+        if (client.player == null) return;
+        Component state = Component.translatable(on ? "placement-tweaks.message.on" : "placement-tweaks.message.off")
+                .withStyle(on ? ChatFormatting.GREEN : ChatFormatting.RED);
+        client.player.sendOverlayMessage(Component.translatable(key, state).withStyle(ChatFormatting.GRAY));
     }
 
 }

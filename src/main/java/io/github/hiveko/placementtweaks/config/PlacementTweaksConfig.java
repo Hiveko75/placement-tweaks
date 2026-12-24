@@ -5,6 +5,17 @@ public class PlacementTweaksConfig {
     public boolean continuousPlacement = true;
     public boolean cameraAim = true;
     public boolean offhand = true;
+
+    /** Every other block, and the items below, placed as soon as the crosshair reaches a new spot. */
+    public boolean fastPlacement = true;
+    public boolean fastTools = true;
+    public boolean fastBuckets = true;
+    public boolean fastArmorStands = true;
+    public boolean fastItemFrames = true;
+    public boolean fastSpawnEggs = true;
+    /** No pause between two blocks while Attack is held. */
+    public boolean fastBreaking = false;
+
     public boolean render2d = false;
     public boolean render3d = true;
 
@@ -30,4 +41,11 @@ public class PlacementTweaksConfig {
     public float indicatorOffsetX = 0f;
     public float indicatorOffsetY = 0f;
     public float indicator3DThickness = 4f;
+
+    /** A text set to null in the file would fail only when it is drawn. */
+    public void fillGaps() {
+        PlacementTweaksConfig defaults = new PlacementTweaksConfig();
+        if (indicatorVertical == null) indicatorVertical = defaults.indicatorVertical;
+        if (indicatorHorizontal == null) indicatorHorizontal = defaults.indicatorHorizontal;
+    }
 }

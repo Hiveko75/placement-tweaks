@@ -28,7 +28,7 @@ public final class MotionCheck {
         boolean blocked;
         boolean requireFace;
         BlockPos doubleLanding;
-        public boolean doubleSlab(BlockPos pos) { return pos.equals(doubleLanding) && filled.contains(pos); }
+        public boolean fullTop(BlockPos pos) { return pos.equals(doubleLanding) && filled.contains(pos); }
         int limit = Integer.MAX_VALUE;
         public boolean inRange(BlockPos pos) { return pos.distManhattan(player) <= range; }
         public boolean replaceable(BlockPos pos) { return !filled.contains(pos); }
