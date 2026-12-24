@@ -25,6 +25,7 @@ import net.minecraft.world.item.ScaffoldingBlockItem;
 import net.minecraft.world.item.SpawnEggItem;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ComposterBlock;
@@ -33,6 +34,7 @@ import net.minecraft.world.level.block.FlowerPotBlock;
 import net.minecraft.world.level.block.ScaffoldingBlock;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -54,6 +56,7 @@ public final class FastPlacement {
     private static FastPlacement active;
     // Leawind picks again from inside a click.
     private static boolean working;
+    private static boolean pressed;
 
     private final LocalPlayer player;
     private final Level level;
@@ -88,8 +91,15 @@ public final class FastPlacement {
     }
 
     /** Before the game handles a new press of Use. */
-    public static void press(Minecraft mc) {
+    public static void press() {
         active = null;
+        pressed = true;
+    }
+
+    /** The game goes on with the click: no other mod has taken it. Also called for repeats, which start nothing. */
+    public static void clicked(Minecraft mc) {
+        if (!pressed) return;
+        pressed = false;
         // A press on a mob feeds it or trades. Holding on is the game's business too.
         if (mc.hitResult != null && mc.hitResult.getType() != HitResult.Type.ENTITY && enabled()) active = start(mc);
     }
@@ -314,6 +324,11 @@ public final class FastPlacement {
         if (hold == null || context.getPlayer() != hold.player) return;
         BlockPos pos = context.getClickedPos().immutable();
         hold.placedHere.add(pos.asLong());
+        // The other half of a door, a tall plant or a bed belongs to it.
+        BlockState state = hold.level.getBlockState(pos);
+        if (state.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)) hold.placedHere.add(pos.above().asLong());
+        else if (state.getBlock() instanceof BedBlock)
+            hold.placedHere.add(pos.relative(state.getValue(BedBlock.FACING)).asLong());
         if (placed != hold.item) return;
         hold.cell = hold.last = pos;
         Vec3 feet = hold.player.position();
@@ -358,6 +373,7 @@ public final class FastPlacement {
     }
 
     public static void endTick(Minecraft mc) {
+        pressed = false;
         if (active != null && (!mc.options.keyUse.isDown() || mc.player != active.player || mc.level != active.level))
             active = null;
     }

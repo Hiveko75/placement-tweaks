@@ -34,9 +34,16 @@ import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BedPart;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.DoorHingeSide;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraft.world.level.border.WorldBorder;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
@@ -59,7 +66,10 @@ public final class FastCheck {
     private static World world;
     private static int delay, presses, entityClicks, airUses;
     private static final List<BlockPos> placed = new ArrayList<>(), opened = new ArrayList<>(), used = new ArrayList<>();
-    private static boolean mob;
+    // Every cell that changed. Axiom's Fast Place does not try these again.
+    private static final java.util.Set<BlockPos> changed = new java.util.HashSet<>();
+    private static BlockPos[] partner;
+    private static boolean mob, fastPlace;
 
     private static <T> T blank(Class<T> type) throws Exception {
         Class<?> unsafe = Class.forName("sun.misc.Unsafe");
@@ -95,6 +105,10 @@ public final class FastCheck {
         public boolean isOutsideBuildHeight(BlockPos pos) { return false; }
         public WorldBorder getWorldBorder() { return border; }
         public boolean isLoaded(BlockPos pos) { return true; }
+        public int getMinY() { return -64; }
+        public int getHeight() { return 384; }
+        public int getMaxY() { return 319; }
+        public boolean hasNeighborSignal(BlockPos pos) { return false; }
         public BlockState getBlockState(BlockPos pos) { return cells.getOrDefault(pos, Blocks.AIR.defaultBlockState()); }
         public FluidState getFluidState(BlockPos pos) { return getBlockState(pos).getFluidState(); }
         public boolean isUnobstructed(BlockState state, BlockPos pos, CollisionContext ctx) {
@@ -141,13 +155,25 @@ public final class FastCheck {
     static final class Mode extends MultiPlayerGameMode {
         Mode() { super(null, null); }
         public boolean isDestroying() { return false; }
+        // As GameModeMixin does it
         public InteractionResult useItemOn(LocalPlayer player, InteractionHand hand, BlockHitResult hit) {
+            if (!InteractionGuard.enterClick(hit.getBlockPos())) return InteractionResult.FAIL;
+            try {
+                return perform(player, hand, hit);
+            } finally {
+                InteractionGuard.leaveClick();
+            }
+        }
+        private InteractionResult perform(LocalPlayer player, InteractionHand hand, BlockHitResult hit) {
             ItemStack stack = rider.getItemInHand(hand);
             BlockPos pos = hit.getBlockPos();
             BlockState state = world.getBlockState(pos);
             if (!rider.sneak && FastPlacement.reacts(state)) {
                 opened.add(pos);
+                swing(pos, state);
                 InteractionGuard.interacted(pos);
+                // The other half of a double door, clicked from inside this click
+                if (partner != null && pos.equals(partner[0])) useItemOn(player, hand, new BlockHitResult(Vec3.atCenterOf(partner[1]), hit.getDirection(), partner[1], false));
                 return InteractionResult.SUCCESS;
             }
             if (stack.isEmpty() || stack.getItem() instanceof BucketItem) return InteractionResult.PASS;
@@ -165,13 +191,25 @@ public final class FastCheck {
             if (!context.canPlace()) return InteractionResult.FAIL;
             BlockState after = item.getBlock().getStateForPlacement(context);
             BlockPos cell = context.getClickedPos();
-            if (after == null || !world.isUnobstructed(after, cell, CollisionContext.empty())) return InteractionResult.FAIL;
+            if (after == null || after.getBlock() instanceof DoorBlock && !after.canSurvive(world, cell) || !world.isUnobstructed(after, cell, CollisionContext.empty())) return InteractionResult.FAIL;
             world.cells.put(cell, after);
             placed.add(cell);
+            changed.add(cell);
+            if (after.getBlock() instanceof BedBlock)
+                world.cells.put(cell.relative(after.getValue(BedBlock.FACING)), after.setValue(BedBlock.PART, BedPart.HEAD));
+            if (after.getBlock() instanceof DoorBlock) world.cells.put(cell.above(), after.setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER));
             // As PlacedBlockMixin does it
             FastPlacement.placed(context, item);
             ContinuousPlacement.placed(context, item);
             return InteractionResult.SUCCESS;
+        }
+        private void swing(BlockPos pos, BlockState state) {
+            if (!state.hasProperty(BlockStateProperties.OPEN)) return;
+            for (BlockPos p : state.getBlock() instanceof DoorBlock ? new BlockPos[]{pos, pos.above(), pos.below()} : new BlockPos[]{pos}) {
+                BlockState other = world.getBlockState(p);
+                if (other.is(state.getBlock())) world.cells.put(p, other.setValue(BlockStateProperties.OPEN, !state.getValue(BlockStateProperties.OPEN)));
+                changed.add(p);
+            }
         }
         public InteractionResult useItem(Player player, InteractionHand hand) {
             airUses++;
@@ -202,7 +240,12 @@ public final class FastCheck {
 
     private static void startUseItem() {
         if (InteractionGuard.blocks(client)) return;
+        if (fastPlace && axiomFastPlace()) {
+            delay = 4;
+            return;
+        }
         delay = 4;
+        FastPlacement.clicked(client);
         if (client.hitResult.getType() == HitResult.Type.ENTITY) {
             entityClicks++;
             return;
@@ -219,6 +262,23 @@ public final class FastCheck {
         }
     }
 
+    /**
+     * Axiom 6.2.1 with Fast Place on, as its code reads: 129 rays from the last view to this one within one call, each new
+     * face clicked unless the cell has changed before. A door that opens counts as a change, so the rays go on through it.
+     */
+    private static boolean axiomFastPlace() {
+        boolean done = false;
+        var tried = new java.util.HashSet<String>();
+        Vec3 eye = rider.getEyePosition(), end = eye.add(Vec3.directionFromRotation(rider.getXRot(), rider.getYRot()).scale(5));
+        for (int i = 0; i <= 128; i++) {
+            BlockHitResult hit = world.clip(new ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, CollisionContext.empty()));
+            if (!tried.add(hit.getBlockPos().asLong() + " " + hit.getDirection())) continue;
+            if (hit.getType() != HitResult.Type.BLOCK || changed.contains(hit.getBlockPos())) continue;
+            if (client.gameMode.useItemOn(rider, MAIN, hit).consumesAction()) done = true;
+        }
+        return done;
+    }
+
     private interface Move { void at(double t) throws Exception; }
 
     /** One tick: frames while the view and the player move, then the game's order in Minecraft.tick. */
@@ -233,7 +293,7 @@ public final class FastCheck {
         while (presses > 0) {
             presses--;
             ContinuousPlacement.beginClick();
-            FastPlacement.press(client);
+            FastPlacement.press();
             startUseItem();
         }
         if (client.options.keyUse.isDown()) {
@@ -259,7 +319,9 @@ public final class FastCheck {
         world.cells.clear();
         for (List<?> list : List.of(placed, opened, used)) list.clear();
         delay = entityClicks = airUses = 0;
-        mob = rider.sneak = rider.using = false;
+        mob = fastPlace = rider.sneak = rider.using = false;
+        partner = null;
+        changed.clear();
         rider.main = main == null ? ItemStack.EMPTY : stack(main);
         rider.off = off == null ? ItemStack.EMPTY : stack(off);
         if (main == Items.IRON_SHOVEL) rider.main.set(DataComponents.BLOCK_TRANSFORMER, Holder.direct(null));
@@ -432,6 +494,113 @@ public final class FastCheck {
             tick(0, t -> {});
             check(placed.size() == 1, "a new press works again");
         }
+    }
+
+    private static void doorAt(int x, int z, boolean right) {
+        BlockState door = Blocks.OAK_DOOR.defaultBlockState().setValue(DoorBlock.FACING, Direction.SOUTH)
+                .setValue(DoorBlock.HINGE, right ? DoorHingeSide.RIGHT : DoorHingeSide.LEFT);
+        world.cells.put(new BlockPos(x, 0, z), door);
+        world.cells.put(new BlockPos(x, 1, z), door.setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER));
+    }
+
+    /** Doors and trapdoors that really open, alone, behind each other and in pairs, with Axiom's Fast Place on and off. */
+    private static void realDoors() throws Exception {
+        for (Block held : new Block[]{Blocks.OAK_DOOR, Blocks.STONE, Blocks.STONE_SLAB, Blocks.OAK_STAIRS, Blocks.TORCH, Blocks.OAK_TRAPDOOR})
+        for (int mode = 0; mode < 4; mode++) for (int hold : new int[]{1, 3, 8, 30}) for (int kind = 0; kind < 5; kind++)
+        for (double height : new double[]{.3, .6, .8, 1}) { // through the open door: its own floor, the floor behind, the next door
+            reset(held.asItem(), null);
+            PlacementTweaks.getInstance().config.fastPlacement = mode == 0;
+            PlacementTweaks.getInstance().config.continuousPlacement = mode < 2;
+            fastPlace = mode == 3; // Axiom's own; ours is off then
+            floor(Blocks.STONE, -4, 8);
+            boolean trapdoors = kind == 2, pair = kind > 2;
+            if (trapdoors) {
+                // One right above the other, both opening to the side, so that the view goes on to the lower one
+                BlockState lying = Blocks.OAK_TRAPDOOR.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.EAST);
+                world.cells.put(new BlockPos(0, 0, 2), lying);
+                world.cells.put(new BlockPos(0, -1, 2), lying.setValue(BlockStateProperties.HALF, Half.TOP));
+                look(.5, .1875, 2.1 + height * .8);
+            } else {
+                doorAt(0, 2, false);
+                if (kind == 1 || kind == 4) doorAt(0, 3, false);
+                look(.5, height, 2.5);
+            }
+            BlockPos first = null;
+            press();
+            if (pair) {
+                doorAt(1, 2, true);
+                if (kind == 4) doorAt(1, 3, true);
+                pick();
+                first = ((BlockHitResult) client.hitResult).getBlockPos().immutable();
+                partner = new BlockPos[]{first, first.east()};
+            }
+            run(hold, t -> {});
+            client.options.keyUse.setDown(false);
+            run(3, t -> {});
+            String what = held + " mode " + mode + " kind " + kind + " hold " + hold + " height " + height;
+            check(!opened.isEmpty(), what + ": the first click opens it");
+            check(placed.isEmpty(), what + ": a block behind it");
+            for (BlockPos pos : opened) {
+                boolean own = pos.equals(opened.get(0)) || pair && pos.equals(partner[1]);
+                check(own, what + ": clicked " + pos);
+            }
+            check(!pair || opened.contains(partner[1]), what + ": both halves of the pair");
+            if (pair) check(world.getBlockState(first).getValue(DoorBlock.OPEN) == world.getBlockState(partner[1]).getValue(DoorBlock.OPEN),
+                    what + ": the pair stays together");
+            // Free again with the next press.
+            press();
+            tick(0, t -> {});
+            check(opened.size() + placed.size() > 0, what + ": next press");
+        }
+    }
+
+    /** The view rests on any part of a door or bed that was just placed. */
+    private static void twoPart() throws Exception {
+        for (Block block : new Block[]{Blocks.OAK_DOOR, Blocks.BED.pick(net.minecraft.world.item.DyeColor.RED)})
+        for (boolean sneak : new boolean[]{false, true}) {
+            int views = 0;
+            for (double y = 0; y <= 2; y += .25) for (double z = 2.1; z < 4; z += .2) {
+                reset(block.asItem(), null);
+                floor(Blocks.STONE, -4, 8);
+                rider.sneak = sneak;
+                look(.5, 0, 2.5);
+                press();
+                tick(0, t -> {});
+                look(.5, y, z);
+                pick();
+                if (!(client.hitResult instanceof BlockHitResult hit) || !world.getBlockState(hit.getBlockPos()).is(block)) continue;
+                views++;
+                run(12, t -> {});
+                check(placed.size() == 1, block + " only once, sneaking " + sneak + " at " + y + " " + z);
+            }
+            check(views > 20, "views on the new block");
+        }
+    }
+
+    private static void behindTheDoor() throws Exception {
+        reset(Items.STONE, null);
+        floor(Blocks.STONE, -4, 8);
+        doorAt(0, 2, false);
+        look(.5, .3, 2.5);
+        press();
+        run(1, t -> {});
+        mob = true;
+        run(20, t -> {});
+        check(opened.size() == 1 && entityClicks == 0, "a villager or an item frame behind the door");
+    }
+
+    /** Another mod took the click at the start of startUseItem, as Axiom's builder tools do. */
+    private static void takenClick() throws Exception {
+        reset(Items.OAK_STAIRS, null);
+        floor(Blocks.STONE, -4, 8);
+        look(.5, 0, 4.5);
+        client.options.keyUse.setDown(true);
+        pick();
+        FastPlacement.press();
+        FastPlacement.endTick(client);
+        delay = 100;
+        run(16, t -> look(.5, 0, 4.5 - Math.min(3, t * 3 / 12)));
+        check(placed.isEmpty(), "no fast placement after a click that another mod took");
     }
 
     private static void items() throws Exception {
@@ -611,6 +780,10 @@ public final class FastCheck {
         pillar();
         reactions();
         door();
+        realDoors();
+        twoPart();
+        behindTheDoor();
+        takenClick();
         items();
         hands();
         limits();

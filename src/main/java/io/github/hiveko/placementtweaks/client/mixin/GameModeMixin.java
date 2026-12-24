@@ -1,10 +1,14 @@
 package io.github.hiveko.placementtweaks.client.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.sugar.Local;
 import io.github.hiveko.placementtweaks.PlacementTweaks;
 import io.github.hiveko.placementtweaks.client.feature.InteractionGuard;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.phys.BlockHitResult;
 import org.spongepowered.asm.mixin.Mixin;
@@ -12,6 +16,18 @@ import org.spongepowered.asm.mixin.injection.At;
 
 @Mixin(MultiPlayerGameMode.class)
 abstract class GameModeMixin {
+    // Around the whole method, for mods that do not go through startUseItem.
+    @WrapMethod(method = "useItemOn")
+    private InteractionResult placementtweaks$click(LocalPlayer player, InteractionHand hand, BlockHitResult hit,
+            Operation<InteractionResult> original) {
+        if (!InteractionGuard.enterClick(hit.getBlockPos())) return InteractionResult.FAIL;
+        try {
+            return original.call(player, hand, hit);
+        } finally {
+            InteractionGuard.leaveClick();
+        }
+    }
+
     // Doors, trapdoors, buttons, crafting tables. Filling a composter uses useItemOn and may repeat.
     @ModifyExpressionValue(method = "performUseItemOn", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/level/block/state/BlockState;useWithoutItem(Lnet/minecraft/world/level/Level;Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/phys/BlockHitResult;)Lnet/minecraft/world/InteractionResult;"))

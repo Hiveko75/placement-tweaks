@@ -9,7 +9,10 @@ New since e266280. Checked outside the game only.
 1. **FastPlacement** covers what ContinuousPlacement does not build rows of. It starts with the game's own click, remembers the
    hits of every frame (at most 12) and uses them in the next tick, at most six times per tick. A cell is tried once. Blocks of
    the same hold are no support, except the last one after the player has moved a block away from it.
-2. **InteractionGuard**: when the clicked block reacts (a door opens), the rest of that hold can only click the same block.
+2. **InteractionGuard**: when the clicked block reacts (a door opens), the rest of that hold can only click the same block, and
+   no mob or item frame. It runs before Axiom's hooks in `startUseItem`, and it also wraps `useItemOn`: Axiom's Fast Place sends
+   several clicks within one call, and the second goes through the door that the first one opened. A click sent from inside
+   another click, such as Convenience Tweaks' on the second door of a pair, is let through.
 3. **Settings file**: a file that is cut off, empty or holds a wrong value no longer stops the game. It is kept as
    `placement-tweaks.json.damaged`. Saving writes a new file first and then swaps it in.
 4. **Rows**: a diagonal step off a full block beside the row is treated like one off a double slab, and a lying log no longer
@@ -18,9 +21,12 @@ New since e266280. Checked outside the game only.
 
 `checks/FastCheck.java` uses the game's shapes and rays with five frames per tick: nine kinds of blocks swept at three speeds,
 swept away, held still, bridged backwards and stacked while jumping, eight blocks that react, the door case, every item group
-switched on and off, both hands, a changed slot, a refilled hand, sand over air, and the mod switched off. It passes 456
-assertions, and the older checks pass as before (47,724 motion, 865 block, 36,654 controller). All mixins were applied to the
-classes of 26.4.1 in memory, and each hook is where it should be. Accurate Block Placement and Leawind were not part of this run.
+switched on and off, both hands, a changed slot, a refilled hand, sand over air, and the mod switched off. Doors, pairs of doors
+and trapdoors really open in it, also with Axiom's Fast Place rebuilt from reading 6.2.1. It passes 11,856 assertions, and the
+older checks pass as before (47,724 motion, 865 block, 36,654 controller). All mixins were applied to the
+classes of 26.4.1 in memory, and each hook is where it should be. The same was done together with
+the hooks of Axiom 6.2.1 and of Convenience Tweaks' double doors, in both load orders. Accurate Block Placement and Leawind were
+not part of this run.
 
 # Reacharound prototype 4 for Minecraft 26.4.1
 
@@ -197,7 +203,10 @@ The v3 test that switched from a floor to an unbacked wall within a hold failed 
 39. Click a trapdoor with another one behind it, and keep the button down. Only the first may move. Do the same with a door and a block in the hand.
 40. Sweep with a shovel, a hoe, an axe, both kinds of buckets, armor stands, item frames and spawn eggs, with the switches on and off. Then a shovel in the main hand with torches in the off hand.
 41. Switch fast block breaking on with a key and hold Attack in Survival and Creative. One short click must still take one block.
-42. On a server with some delay, sweep with stairs and check that no block disappears again.
+42. With Convenience Tweaks, open a double door with a door, stone and an empty hand, with Axiom's Fast Place and Angel Placement on
+    and off. Both halves open, and nothing is placed or opened behind them, also on a long hold.
+43. Select an Axiom builder tool with a block in the hand and hold Use. No block may be placed by hand.
+44. On a server with some delay, sweep with stairs and check that no block disappears again.
 
 A sweep interrupted by the player's body can still pause. Directional blocks may require a matching face. The existing multi-version workflow does not select this local test branch.
 

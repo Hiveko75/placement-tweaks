@@ -7,7 +7,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Mixin(value = Minecraft.class, priority = 1100)
+// Before Axiom (1001): its Fast Place and Angel Placement run at the start of startUseItem too.
+@Mixin(value = Minecraft.class, priority = 900)
 abstract class GuardMixin {
     // At the start: Accurate Block Placement uses up the click at the end of pick.
     @Inject(method = "pick(F)V", at = @At("HEAD"))

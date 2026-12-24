@@ -25,6 +25,10 @@ the defaults.
 Accurate Block Placement is not needed beside it. If it is installed and switched on, the rows and the
 fast placement of Placement Tweaks wait.
 
+With Axiom, both also wait while Fast Place, Angel Placement, Replace Mode, Force Place, Tinker, Infinite Reach, a symmetry or a
+builder tool is on. Bulldozer, No Clip, No Updates and Phantom change nothing for them. The rule about doors holds for Axiom's
+Fast Place and Angel Placement too.
+
 ## Where it comes from
 
 - **[Reacharound](https://github.com/spAnser/reacharound)** by spAnser, version 1.4.2. Placement Tweaks is a changed version

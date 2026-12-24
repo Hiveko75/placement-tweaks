@@ -1,8 +1,10 @@
 package io.github.hiveko.placementtweaks.client.feature;
 
 import io.github.hiveko.placementtweaks.PlacementTweaks;
+import io.github.hiveko.placementtweaks.client.integrations.AxiomPlacement;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 
@@ -13,6 +15,8 @@ import net.minecraft.world.phys.HitResult;
 public final class InteractionGuard {
     // The first block that reacted to this hold, or null.
     private static BlockPos used;
+    // Clicks sent from inside a click, such as the one on the other half of a double door, belong to the first.
+    private static int depth;
 
     private InteractionGuard() {}
 
@@ -34,7 +38,27 @@ public final class InteractionGuard {
 
     /** The game may still repeat on the same block, for example a held lever. */
     public static boolean blocks(Minecraft mc) {
-        return used != null && mc.hitResult instanceof BlockHitResult hit
-                && hit.getType() == HitResult.Type.BLOCK && !hit.getBlockPos().equals(used);
+        if (used == null || mc.hitResult == null) return false;
+        return switch (mc.hitResult.getType()) {
+            case ENTITY -> true; // a villager or an item frame behind the door
+            case BLOCK -> !((BlockHitResult) mc.hitResult).getBlockPos().equals(used);
+            // Food and rockets may go on. Axiom's Angel Placement would put a block in the open doorway.
+            case MISS -> AxiomPlacement.angel() && (mc.player.getMainHandItem().getItem() instanceof BlockItem
+                    || mc.player.getOffhandItem().getItem() instanceof BlockItem);
+        };
+    }
+
+    /**
+     * Before a click on a block. Axiom's Fast Place sends several within one call, and the second goes through the door
+     * that the first one opened. False means: leave this one out. Otherwise {@link #leaveClick} has to follow.
+     */
+    public static boolean enterClick(BlockPos pos) {
+        if (depth == 0 && used != null && !pos.equals(used)) return false;
+        depth++;
+        return true;
+    }
+
+    public static void leaveClick() {
+        depth--;
     }
 }

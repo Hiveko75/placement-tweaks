@@ -13,6 +13,7 @@ public final class AxiomPlacement {
     private static final boolean PRESENT = FabricLoader.getInstance().isModLoaded("axiom");
     private static MethodHandle[] checks;
     private static MethodHandle menu;
+    private static MethodHandle angel;
     private static boolean failed;
 
     private AxiomPlacement() {}
@@ -22,11 +23,14 @@ public final class AxiomPlacement {
         var bool = MethodType.methodType(boolean.class);
         Class<?> capability = Class.forName(PACKAGE + "Capability");
         var enabled = lookup.findVirtual(capability, "isEnabled", bool);
-        var handles = new MethodHandle[MODES.length + 1];
+        var handles = new MethodHandle[MODES.length + 2];
         for (int i = 0; i < MODES.length; i++) {
             handles[i] = enabled.bindTo(capability.getField(MODES[i]).get(null));
         }
         handles[MODES.length] = lookup.findStatic(Class.forName(PACKAGE + "BuildSymmetry"), "isActive", bool);
+        // A builder tool in the extra slot keeps the block in the hand.
+        handles[MODES.length + 1] = lookup.findStatic(Class.forName("com.moulberry.axiom.buildertools.BuilderToolManager"),
+                "isToolSlotActive", bool);
         return handles;
     }
 
@@ -42,6 +46,22 @@ public final class AxiomPlacement {
                 menu = lookup.findVirtual(type, "isActive", MethodType.methodType(boolean.class)).bindTo(instance);
             }
             return (boolean) menu.invokeExact();
+        } catch (Throwable problem) {
+            report(problem);
+            return false;
+        }
+    }
+
+    /** Whether Axiom places blocks in the air now. */
+    public static boolean angel() {
+        if (!PRESENT || failed) return false;
+        try {
+            if (angel == null) {
+                Class<?> capability = Class.forName(PACKAGE + "Capability");
+                angel = MethodHandles.publicLookup().findVirtual(capability, "isEnabled", MethodType.methodType(boolean.class))
+                        .bindTo(capability.getField("ANGEL_PLACEMENT").get(null));
+            }
+            return (boolean) angel.invokeExact();
         } catch (Throwable problem) {
             report(problem);
             return false;
